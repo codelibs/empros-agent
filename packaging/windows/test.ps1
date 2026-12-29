@@ -75,6 +75,15 @@ Assert ((Setup '/S') -eq 0) 'the upgrade failed'
 Assert ((Get-Service empros-agent).Status -eq 'Running') 'the service is not running after the upgrade'
 Assert (Select-String -Path "$data\agent.toml" -SimpleMatch '# changed' -Quiet) 'the configuration was replaced'
 
+# A program that cannot be replaced: the upgrade fails, and the old service runs on.
+$hold = [System.IO.File]::Open("$program\empros-agent.exe", 'Open', 'Read', 'Read')
+try {
+    Assert ((Setup '/S') -ne 0) 'an upgrade that could not replace the program succeeded'
+} finally {
+    $hold.Close()
+}
+Assert ((Get-Service empros-agent).Status -eq 'Running') 'the service was left stopped'
+
 Uninstall
 
 # A new install after that trusts the data folder that is left.

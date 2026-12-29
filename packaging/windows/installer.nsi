@@ -207,8 +207,12 @@ Section
   ${EndIf}
 
   SetOutPath "$INSTDIR"
+  ; No dialog for a file that cannot be replaced: choosing "Abort" there would leave the
+  ; service stopped.
+  SetOverwrite try
   ClearErrors
   File "${STAGE}\*.*"
+  SetOverwrite on
   ${If} ${Errors}
     ${If} $Upgrade == "1"
       nsExec::Exec '"$SYSDIR\net.exe" start ${NAME}'
