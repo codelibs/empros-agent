@@ -5,12 +5,16 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use chrono::{DateTime, FixedOffset};
+use chrono::{DateTime, FixedOffset, Local};
 
+use crate::Result;
 use crate::change::{WatchCtx, has_link};
-use crate::config::EventType;
+use crate::config::{Config, EventType};
 use crate::record::Record;
+use crate::writer::{Output, RETRY, Writer};
 
 /// Emits a `create` row for what is inside `roots`. Links are not followed.
 /// Paths in `skip` already have a row. `cancel` stops the listing.
@@ -88,6 +92,28 @@ pub fn walk(
             }
         }
     }
+}
+
+/// Writes a `create` row for every file that exists now.
+pub fn scan(config: &Config, stop: Arc<AtomicBool>) -> Result<()> {
+    let at = Local::now().fixed_offset();
+    let mut output = Output::new(Writer::new(config), config.max_rows, RETRY, stop.clone());
+    for watch in &config.watches {
+        if !watch.path.is_dir() {
+            return Err(format!("not a directory: {}", watch.path.display()).into());
+        }
+        let mut ctx = WatchCtx::new(config, watch)?;
+        ctx.events = vec![EventType::Create];
+        walk(
+            vec![(ctx.root.clone(), at)],
+            &ctx,
+            &HashSet::new(),
+            &|| stop.load(Ordering::SeqCst),
+            &mut |record| output.push(record),
+        );
+    }
+    output.flush();
+    Ok(())
 }
 
 fn warn_unless_gone(directory: &str, error: &std::io::Error) {

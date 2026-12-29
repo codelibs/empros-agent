@@ -156,6 +156,9 @@ fn value(record: &Record, column: Column) -> String {
     }
 }
 
+/// Time between attempts to write while the output directory is not writable.
+pub const RETRY: Duration = Duration::from_secs(5);
+
 /// Buffers rows and writes a file for every `max_rows` of them.
 pub struct Output {
     writer: Writer,

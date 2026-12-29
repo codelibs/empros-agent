@@ -3,12 +3,15 @@
 
 //! Watches directories and writes the file changes to list files.
 
+pub mod agent;
 pub mod change;
 pub mod config;
 pub mod filter;
 pub mod paths;
+pub mod process;
 pub mod record;
 pub mod walk;
+pub mod watch;
 pub mod writer;
 
 /// Result type used across the crate.
