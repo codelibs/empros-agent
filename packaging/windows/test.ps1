@@ -22,6 +22,8 @@ function Uninstall {
     Assert (-not (Get-Service empros-agent -ErrorAction SilentlyContinue)) 'the service is still registered'
     Assert (-not (Test-Path "$program\empros-agent.exe")) 'the program is still there'
     Assert (Test-Path "$data\agent.toml") 'the configuration was removed'
+    # Run in place, the uninstaller cannot remove itself.
+    Remove-Item -Recurse -Force $program
 }
 $watch = "/WATCH=`"$share`""
 
