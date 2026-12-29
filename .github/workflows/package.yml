@@ -1,0 +1,88 @@
+name: package
+
+# Builds and installs the packages on every push; a tag empros-agent-<version> also makes
+# a draft release with them.
+on: [push]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, deb_arch: amd64, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, deb_arch: arm64, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust and nfpm
+        run: |
+          rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
+          rustup default stable
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - run: cargo test --release --target ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - run: packaging/linux/package.sh ${{ matrix.target }} ${{ matrix.deb_arch }} ${{ matrix.arch }}
+      - run: packaging/linux/test-deb.sh
+      - run: docker run --rm -v "$PWD:/work:ro" almalinux:9 sh /work/packaging/linux/test-rpm.sh /work/target/dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, arch: x86_64 }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust and NSIS
+        run: |
+          rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
+          rustup default stable
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - run: cargo test --release --target ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - run: ./packaging/windows/package.ps1 ${{ matrix.target }} ${{ matrix.arch }}
+      - run: ./packaging/windows/test.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/empros-agent-')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_NAME" != "empros-agent-$version" ]; then
+            echo "the tag $GITHUB_REF_NAME does not match the version $version in Cargo.toml" >&2
+            exit 1
+          fi
+          (cd release && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "empros-agent $version" --generate-notes

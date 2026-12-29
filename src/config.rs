@@ -286,6 +286,16 @@ mod tests {
             ]
         );
         assert!(fess.watches[0].url.is_some() && !fess.watches[0].include_directories);
+        let linux = Config::parse(include_str!("../dist/agent-linux.toml")).unwrap();
+        assert_eq!(linux.output_dir, Path::new("/var/lib/empros-agent/output"));
+        assert_eq!(linux.watches[0].path, Path::new("/srv/share"));
+        // The installer of Windows appends the watched path to its template.
+        let template = include_str!("../packaging/windows/config.toml");
+        let windows = Config::parse(&format!("{template}path = '''D:\\Bob's 共有'''\n")).unwrap();
+        assert_eq!(windows.output_dir, Path::new("output"));
+        assert_eq!(windows.log_file, Some(PathBuf::from("logs/agent.log")));
+        assert_eq!(windows.watches[0].path, Path::new("D:\\Bob's 共有"));
+        assert!(!windows.watches[0].exclude.is_empty());
     }
 
     #[test]

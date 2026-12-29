@@ -1,0 +1,17 @@
+#!/bin/sh
+# Installs and removes the rpm. Run in a disposable RHEL-like container with the
+# directory of the rpm as the argument.
+set -eux
+dnf install -y "$1"/*.rpm
+test -f /usr/lib/systemd/system/empros-agent.service
+mkdir -p /srv/share
+touch /srv/share/first.txt
+empros-agent scan -c /etc/empros-agent/agent.toml
+grep -r "create,/srv/share/first.txt" /var/lib/empros-agent/output
+# A changed configuration is kept.
+echo "# changed" >>/etc/empros-agent/agent.toml
+dnf reinstall -y "$1"/*.rpm
+grep "# changed" /etc/empros-agent/agent.toml
+dnf remove -y empros-agent
+test ! -e /usr/bin/empros-agent
+test -f /etc/empros-agent/agent.toml.rpmsave

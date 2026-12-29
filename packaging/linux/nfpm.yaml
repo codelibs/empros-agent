@@ -1,0 +1,51 @@
+# deb and rpm packages. Built by package.sh, which sets VERSION and ARCH and puts the
+# program in target/dist/stage.
+name: empros-agent
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: utils
+priority: optional
+maintainer: CodeLibs Project
+vendor: CodeLibs Project
+homepage: https://github.com/codelibs/empros-agent
+license: Apache-2.0
+description: Writes file change events to CSV, TSV or JSON Lines files
+
+contents:
+  - src: target/dist/stage/empros-agent
+    dst: /usr/bin/empros-agent
+    file_info:
+      mode: 0755
+  - src: dist/agent-linux.toml
+    dst: /etc/empros-agent/agent.toml
+    type: config|noreplace
+    file_info:
+      mode: 0644
+  - src: dist/empros-agent.service
+    dst: /usr/lib/systemd/system/empros-agent.service
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/empros-agent/README.md
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/empros-agent/LICENSE
+    file_info:
+      mode: 0644
+  - src: dist/agent-fess.toml
+    dst: /usr/share/doc/empros-agent/agent-fess.toml
+    file_info:
+      mode: 0644
+  # The list files name the files of the watched directories.
+  - dst: /var/lib/empros-agent
+    type: dir
+    file_info:
+      mode: 0750
+
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+  postremove: packaging/linux/postremove.sh

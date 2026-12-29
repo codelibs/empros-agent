@@ -4,8 +4,8 @@
 # Keep this file, the program, the output and the log where only administrators
 # (or the account the agent runs as) can write.
 
-output_dir = 'C:\empros-agent\output'
-log_file = 'C:\empros-agent\logs\agent.log'   # without it, the standard error
+output_dir = "output"
+log_file = "logs/agent.log"      # without it, the standard error
 #format = "csv"                  # csv | tsv | jsonl
 #max_rows = 10000                # rows per output file
 #flush_interval_seconds = 60     # a file is also written after this time

@@ -7,13 +7,61 @@ notifications of the operating system (no polling), and has no server to talk to
 The output can be read by any program; the
 [Fess](https://fess.codelibs.org/) CSV list data store is one of them.
 
-## Build
+## Install
 
-Rust 1.91 or later.
+Packages for x86_64 and arm64 are on the
+[releases page](https://github.com/codelibs/empros-agent/releases), with their checksums
+in `SHA256SUMS`.
 
-    cargo build --release
+### Windows
 
-The program is `target/release/empros-agent` (`empros-agent.exe` on Windows).
+Run `empros-agent-<version>-windows-<arch>-setup.exe`. It asks for the folder to watch,
+installs the program into `C:\Program Files\empros-agent`, registers the `empros-agent`
+service and starts it. The setup program is not code signed, so Windows warns about it
+("Windows protected your PC"): compare the checksum, then choose "More info" and "Run
+anyway".
+
+Unattended, from an administrator prompt:
+
+    start /wait empros-agent-<version>-windows-x86_64-setup.exe /S /WATCH="D:\share"
+
+The exit code is 0 when installed, 2 when installed but the service did not start, and
+otherwise nothing was installed. `/WATCH` is not needed when there is a configuration.
+
+The configuration (`agent.toml`), the list files (`output`) and the log (`logs`) are in
+`C:\ProgramData\empros-agent`, which only administrators and the service can open.
+After a change of the configuration, restart the service:
+
+    net stop empros-agent
+    net start empros-agent
+
+Running a newer setup upgrades the program and keeps the configuration. Uninstalling
+keeps that folder too.
+
+### Linux
+
+    sudo apt install ./empros-agent_<version>-1_<arch>.deb     # Debian, Ubuntu
+    sudo dnf install ./empros-agent-<version>-1.<arch>.rpm     # RHEL and compatible
+
+Set the watched `path` in `/etc/empros-agent/agent.toml`, then:
+
+    sudo systemctl enable --now empros-agent
+
+The list files are written to `/var/lib/empros-agent/output` and the log goes to the
+journal (`journalctl -u empros-agent`). The service runs as root; to use another account,
+set `User=` with `systemctl edit empros-agent`, and give it access to the watched and
+output directories. An upgrade keeps the configuration and restarts a running service.
+
+One inotify watch is used per directory. If there are more directories than
+`fs.inotify.max_user_watches`, raise it.
+
+### Archives
+
+The `zip` (Windows) and `tar.gz` (Linux) files hold the program and sample files for a
+manual installation. On Windows, extract them where only administrators can write, for
+example under `C:\Program Files`, and use `service install`. On Linux, put the program in
+`/usr/bin`, `agent.toml` in `/etc/empros-agent/` and `empros-agent.service` in
+`/etc/systemd/system/`.
 
 ## Usage
 
@@ -27,9 +75,9 @@ agent was not running.
 
 ### Windows service
 
-From an administrator prompt:
+The setup program does this. Without it, from an administrator prompt:
 
-    empros-agent service install -c C:\empros-agent\agent.toml
+    empros-agent service install -c "C:\Program Files\empros-agent\agent.toml"
     sc.exe start empros-agent
     sc.exe stop empros-agent
     empros-agent service uninstall
@@ -39,17 +87,6 @@ change it with `sc.exe config empros-agent obj= ...`. LocalSystem reaches networ
 shares only as the computer account, so watch local directories on the file server.
 
 If the service does not start, run `empros-agent run -c ...` in a console to see why.
-
-### Linux (systemd)
-
-Put the program in `/opt/empros-agent/`, the configuration in `/etc/empros-agent/`,
-copy [dist/empros-agent.service](dist/empros-agent.service) to
-`/etc/systemd/system/`, then:
-
-    systemctl enable --now empros-agent
-
-One inotify watch is used per directory. If there are more directories than
-`fs.inotify.max_user_watches`, raise it.
 
 ## Configuration
 
@@ -140,9 +177,14 @@ Script:
     recursive=cell3
 
 Fess deletes the files it has processed (`delete_processed_file`, on by default),
-so it needs that permission on the directory. It reads them in the order of their
-modification time: keep the time if you copy the files to the Fess server. With
-more than one thread, the order of deletes and creates is not kept.
+so it needs that permission on the directory. With the Windows setup, only administrators
+can open it until you add the account of Fess:
+
+    icacls C:\ProgramData\empros-agent\output /grant "DOMAIN\fess:(OI)(CI)M"
+
+Fess reads the files in the order of their modification time: keep the time if you copy
+them to the Fess server. With more than one thread, the order of deletes and creates is
+not kept.
 
 ## Security
 
@@ -172,7 +214,7 @@ more than one thread, the order of deletes and creates is not kept.
 
 Version 2 is a rewrite with a new configuration format. Sending events to an empros
 server or Elasticsearch was removed. Remove the old WinSW service first, as it has
-the same name `empros-agent`.
+the same name `empros-agent`; the setup program stops while it exists.
 
 | 1.x | 2.x |
 |---|---|
@@ -184,6 +226,20 @@ the same name `empros-agent`.
 | `eventSizeInRequest`, `operationInterval` | `max_rows`, `flush_interval_seconds` |
 | `scanPathN` | `empros-agent scan` |
 
+## Build
+
+Rust 1.91 or later.
+
+    cargo build --release
+
+The program is `target/release/empros-agent` (`empros-agent.exe` on Windows). The
+`package` workflow builds, installs and tests the packages on every push.
+
+## Release
+
+Push a tag `empros-agent-<version>`, with the version of `Cargo.toml`. The `package`
+workflow makes a draft release with the packages; publish it on GitHub.
+
 ## License
 
-Apache License 2.0
+[Apache License 2.0](LICENSE)
