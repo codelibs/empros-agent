@@ -45,6 +45,7 @@ $command = (Get-CimInstance Win32_Service -Filter "Name='empros-agent'").PathNam
 Assert ($command.StartsWith("`"$program\empros-agent.exe`"")) "the program path is not quoted: $command"
 $who = (Get-Acl $data).Access.IdentityReference.Value | Sort-Object -Unique
 Assert (($who -join ',') -eq 'BUILTIN\Administrators,NT AUTHORITY\SYSTEM') "the data folder is open to $who"
+Assert ((Get-Acl $data).Owner -eq 'BUILTIN\Administrators') 'the data folder is not owned by the administrators'
 
 New-Item -ItemType File (Join-Path $share 'first.txt') | Out-Null
 Start-Sleep 2

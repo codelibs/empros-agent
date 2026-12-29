@@ -14,8 +14,6 @@ Unicode true
 
 !define NAME "empros-agent"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
-; Stays after an uninstall: it says that this setup made the data folder.
-!define MARKER_KEY "Software\CodeLibs\${NAME}"
 
 Name "${NAME} ${VERSION}"
 OutFile "${OUTFILE}"
@@ -58,6 +56,52 @@ Function CheckWatchDir
   ${EndIf}
 FunctionEnd
 
+; The service runs as LocalSystem and obeys the configuration in $DataDir, and any user can
+; create folders in ProgramData. Aborts unless only an administrator can have set that
+; folder up: not a link, owned by Administrators or LocalSystem, and inheriting nothing.
+Function CheckDataDir
+  StrCpy $5 ""
+  System::Call 'kernel32::GetFileAttributesW(w "$DataDir") i .r0'
+  IntOp $0 $0 & 0x410 ; directory, reparse point
+  ${If} $0 = 0x10
+    ; a file object; its owner and DACL
+    System::Call 'advapi32::GetNamedSecurityInfoW(w "$DataDir", i 1, i 5, p 0, p 0, p 0, p 0, *p .r1) i .r2'
+    ${If} $2 = 0
+      System::Call 'advapi32::ConvertSecurityDescriptorToStringSecurityDescriptorW(p r1, i 1, i 5, *p .r3, p 0) i .r4'
+      ${If} $4 != 0
+        System::Call 'kernel32::lstrcpynW(w .r5, p r3, i ${NSIS_MAX_STRLEN})'
+        System::Call 'kernel32::LocalFree(p r3)'
+      ${EndIf}
+      System::Call 'kernel32::LocalFree(p r1)'
+    ${EndIf}
+  ${EndIf}
+  StrCpy $5 $5 7
+  ${If} $5 != "O:BAD:P"
+  ${AndIf} $5 != "O:SYD:P"
+    !insertmacro Fail "$DataDir was not made by this setup, and an ordinary user may control it. Move or remove it, then run the setup again."
+  ${EndIf}
+FunctionEnd
+
+; Creates $DataDir together with its protection, so that nobody gets in between. Only
+; LocalSystem and administrators (by SID, whatever their names are) may use it.
+Function MakeDataDir
+  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", i 1, *p .r1, p 0) i .r2'
+  ${If} $2 = 0
+    !insertmacro Fail "Cannot protect $DataDir."
+  ${EndIf}
+  System::Call '*(&l4, p r1, i 0) p .r3' ; SECURITY_ATTRIBUTES
+  System::Call 'kernel32::CreateDirectoryW(w "$DataDir", p r3) i .r4 ?e'
+  Pop $5 ; the last error
+  System::Free $3
+  System::Call 'kernel32::LocalFree(p r1)'
+  ${If} $4 = 0
+    ${If} $5 != 183 ; it already exists
+      !insertmacro Fail "Cannot create $DataDir."
+    ${EndIf}
+    Call CheckDataDir
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   !if "${ARCH}" == "arm64"
     ${IfNot} ${IsNativeARM64}
@@ -85,12 +129,8 @@ Function .onInit
     ${EndIf}
   ${EndIf}
 
-  ; The service runs as LocalSystem and obeys the configuration in this folder, and any
-  ; user can create folders in ProgramData. Only trust one that this setup made.
-  ReadRegStr $0 HKLM "${MARKER_KEY}" "DataDir"
-  ${If} $0 == ""
-  ${AndIf} ${FileExists} "$DataDir"
-    !insertmacro Fail "$DataDir already exists. Move or remove it, then run the setup again."
+  ${If} ${FileExists} "$DataDir"
+    Call CheckDataDir
   ${EndIf}
 
   ${GetParameters} $0
@@ -153,6 +193,8 @@ Function AppendWatchPath
 FunctionEnd
 
 Section
+  Call MakeDataDir
+
   ${If} $Upgrade == "1"
     ; Waits until the process has ended, so that the program can be replaced.
     nsExec::Exec '"$SYSDIR\net.exe" stop ${NAME}'
@@ -166,17 +208,6 @@ Section
     !insertmacro Fail "Cannot write to $INSTDIR."
   ${EndIf}
 
-  ${IfNot} ${FileExists} "$DataDir"
-    CreateDirectory "$DataDir"
-    ; Only LocalSystem and administrators (by SID, whatever their names are).
-    nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$DataDir" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"'
-    Pop $0
-    ${If} $0 != 0
-      RMDir "$DataDir"
-      !insertmacro Fail "Cannot protect $DataDir."
-    ${EndIf}
-  ${EndIf}
-  WriteRegStr HKLM "${MARKER_KEY}" "DataDir" "$DataDir"
   ; So that the account reading the list files can be given access before the first one.
   CreateDirectory "$DataDir\output"
 

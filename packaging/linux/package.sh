@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the deb, rpm and tar.gz of a statically linked program into target/dist.
 # Usage: package.sh <rust target> <deb arch: amd64|arm64> <name arch: x86_64|arm64>
-# Needs nfpm, and the program built with: cargo build --release --target <rust target>
+# Needs GNU tar, nfpm, and the program built with: cargo build --release --target <rust target>
 set -eu
 cd "$(dirname "$0")/../.."
 target=$1
@@ -22,5 +22,6 @@ name=empros-agent-$VERSION-linux-$name_arch
 mkdir "$dist/stage/$name"
 cp "$dist/stage/empros-agent" README.md LICENSE dist/empros-agent.service dist/agent-fess.toml "$dist/stage/$name/"
 cp dist/agent-linux.toml "$dist/stage/$name/agent.toml"
-tar -C "$dist/stage" -czf "$dist/$name.tar.gz" "$name"
+# Owned by root, not by whoever builds it.
+tar --owner=0 --group=0 --numeric-owner -C "$dist/stage" -czf "$dist/$name.tar.gz" "$name"
 rm -rf "$dist/stage"
