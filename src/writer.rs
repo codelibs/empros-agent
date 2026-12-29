@@ -3,7 +3,7 @@
 
 //! Writes rows to list files.
 
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -66,12 +66,17 @@ impl Writer {
                 continue;
             }
             let tmp = self.dir.join(format!("{name}.tmp"));
-            let result = File::create(&tmp)
-                .and_then(|mut file| {
-                    file.write_all(&content)?;
-                    file.sync_all()
-                })
-                .and_then(|()| std::fs::rename(&tmp, &path));
+            // create_new fails on anything already there, a symbolic link included. The agent
+            // may run with more rights than whoever can write to the output directory.
+            let mut file = match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+                Ok(file) => file,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            };
+            let result = file.write_all(&content).and_then(|()| file.sync_all());
+            // Windows cannot rename an open file.
+            drop(file);
+            let result = result.and_then(|()| std::fs::rename(&tmp, &path));
             if result.is_err() {
                 let _ = std::fs::remove_file(&tmp);
             }
@@ -192,5 +197,65 @@ impl Output {
             std::thread::sleep(self.retry);
         }
         self.buffer.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{DateTime, TimeZone, Utc};
+
+    use super::*;
+    use crate::config::EventType;
+
+    fn writer_with_known_name(dir: &std::path::Path) -> Writer {
+        let config = Config::parse(&format!(
+            "output_dir='{}'\n[[watch]]\npath='/w'\n",
+            dir.display()
+        ))
+        .unwrap();
+        let mut writer = Writer::new(&config);
+        // A time ahead of the clock is kept, so the next file name is known.
+        writer.last = Utc.with_ymd_and_hms(2999, 1, 1, 0, 0, 0).unwrap();
+        writer
+    }
+
+    fn records() -> [Record; 1] {
+        [Record {
+            event_type: EventType::Create,
+            path: "/w/a".to_string(),
+            url: "/w/a".to_string(),
+            recursive: false,
+            timestamp: DateTime::parse_from_rfc3339("2026-01-02T03:04:05+09:00").unwrap(),
+        }]
+    }
+
+    const FIRST: &str = "events-29990101-000000-000-000001.csv";
+    const SECOND: &str = "events-29990101-000000-000-000002.csv";
+
+    #[test]
+    fn an_existing_temporary_file_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = dir.path().join(format!("{FIRST}.tmp"));
+        std::fs::write(&tmp, "keep").unwrap();
+        writer_with_known_name(dir.path())
+            .write_file(&records())
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&tmp).unwrap(), "keep");
+        assert!(dir.path().join(SECOND).is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_temporary_name_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("victim");
+        std::fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, dir.path().join(format!("{FIRST}.tmp"))).unwrap();
+        writer_with_known_name(dir.path())
+            .write_file(&records())
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        assert!(dir.path().join(SECOND).is_file());
     }
 }
