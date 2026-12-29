@@ -8,7 +8,7 @@ use std::io::ErrorKind;
 
 use chrono::{DateTime, FixedOffset};
 
-use crate::change::WatchCtx;
+use crate::change::{WatchCtx, has_link};
 use crate::config::EventType;
 use crate::record::Record;
 
@@ -31,7 +31,7 @@ pub fn walk(
             && root
                 .match_indices('/')
                 .any(|(i, _)| roots.contains_key(&root[..i]));
-        if covered {
+        if covered || has_link(&ctx.root, root) {
             continue;
         }
         let mut emit = |path: String| {
@@ -44,6 +44,10 @@ pub fn walk(
         }
         let mut directories = vec![root.clone()];
         while let Some(directory) = directories.pop() {
+            // Checked again right before reading: it may have changed since it was found.
+            if has_link(&ctx.root, &directory) {
+                continue;
+            }
             let entries = match std::fs::read_dir(&directory) {
                 Ok(entries) => entries,
                 Err(e) => {
@@ -221,5 +225,12 @@ mod tests {
             walked(t.path(), "", &["a"], &[], false),
             ["a/f1", "a/sub/f2"]
         );
+        // A directory to list may have been replaced by a link since it was chosen.
+        std::fs::create_dir(outside.path().join("inner")).unwrap();
+        std::fs::write(outside.path().join("inner/deep"), "").unwrap();
+        for roots in [["a/link"], ["a/link/inner"]] {
+            let rows = walked(t.path(), "include_directories=true", &roots, &[], false);
+            assert!(rows.is_empty(), "{rows:?}");
+        }
     }
 }

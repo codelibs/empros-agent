@@ -213,8 +213,26 @@ impl Resolved {
     }
 }
 
-/// State of a path below `root`. Links and special files count as missing.
+/// Whether `path` or a directory between it and `root` is a link. A directory can be
+/// replaced by a link after it was reported, and following it would leave the root.
+pub(crate) fn has_link(root: &str, path: &str) -> bool {
+    let start = root.trim_end_matches('/').len() + 1;
+    let Some(below) = path.get(start..) else {
+        return false;
+    };
+    below
+        .match_indices('/')
+        .map(|(i, _)| &path[..start + i])
+        .chain([path])
+        .any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+}
+
+/// State of a path below `root`. Links, paths behind a link and special files count as
+/// missing.
 pub fn real_state(root: &str, path: &str) -> State {
+    if has_link(root, path) {
+        return State::Missing;
+    }
     let state = match std::fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() => State::Dir,
         Ok(metadata) if metadata.is_file() => State::File,
@@ -233,8 +251,6 @@ pub fn real_state(root: &str, path: &str) -> State {
     if matches!(state, State::File | State::Dir) && differs_only_in_case(root, path) {
         return State::Missing;
     }
-    #[cfg(not(windows))]
-    let _ = root;
     state
 }
 
@@ -460,6 +476,20 @@ mod tests {
             std::os::unix::fs::symlink(dir.path().join("f"), dir.path().join("link")).unwrap();
             assert_eq!(state("link"), State::Missing);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn paths_behind_a_link_are_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(outside.path().join("sub")).unwrap();
+        std::fs::write(outside.path().join("f"), "").unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("swapped")).unwrap();
+        let root = crate::paths::slash(dir.path()).unwrap();
+        let state = |name: &str| real_state(&root, &format!("{root}/{name}"));
+        assert_eq!(state("swapped/f"), State::Missing);
+        assert_eq!(state("swapped/sub"), State::Missing);
     }
 
     #[cfg(windows)]
