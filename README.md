@@ -1,31 +1,177 @@
 empros-agent
-=======
+============
 
-## build
+Watches directories and writes the files created, changed and deleted under them to
+CSV, TSV or JSON Lines files. It runs on Windows and Linux, uses the change
+notifications of the operating system (no polling), and has no server to talk to.
+The output can be read by any program; the
+[Fess](https://fess.codelibs.org/) CSV list data store is one of them.
 
-    $ mvn clean package
+## Build
 
-## Settings
+Rust 1.91 or later.
 
-Necessary settings to use filewatcher.
+    cargo build --release
 
-* agent.properties
-    * backupAndRestore
-    * backupDirectory
-* filewatcher.properties
-    * watchPath1
-* emprosapi.properties
-    * emprosUrl/esHost
+The program is `target/release/empros-agent` (`empros-agent.exe` on Windows).
 
-## Install to Windows Service
+## Usage
 
-1. Copy "target/empros-agent-{version}-SNAPSHOT-jar-with-dependencies.jar" to "package/empros-agent/bin/".
-1. Copy "src/main/resources/*" to "package/empros-agent/conf/".
-1. Execute "package/empros-agent/bin/service.bat"
+    empros-agent run -c agent.toml     # watch until Ctrl-C or SIGTERM
+    empros-agent scan -c agent.toml    # write every file that exists now, then exit
 
-## scan mode
+Start from [dist/agent.toml](dist/agent.toml).
 
-Scan all files under the directories that is specified scanPath1 in filescanner.ptoperties.
-```
-java -cp "./conf:empros-agent-x.x.x-jar-with-dependencies.jar" org.codelibs.empros.agent.Main scan
-```
+`scan` lists files only as `create`. It does not report what was deleted while the
+agent was not running.
+
+### Windows service
+
+From an administrator prompt:
+
+    empros-agent service install -c C:\empros-agent\agent.toml
+    sc.exe start empros-agent
+    sc.exe stop empros-agent
+    empros-agent service uninstall
+
+The service starts with Windows and runs as LocalSystem. To use another account,
+change it with `sc.exe config empros-agent obj= ...`. LocalSystem reaches network
+shares only as the computer account, so watch local directories on the file server.
+
+If the service does not start, run `empros-agent run -c ...` in a console to see why.
+
+### Linux (systemd)
+
+Put the program in `/opt/empros-agent/`, the configuration in `/etc/empros-agent/`,
+copy [dist/empros-agent.service](dist/empros-agent.service) to
+`/etc/systemd/system/`, then:
+
+    systemctl enable --now empros-agent
+
+One inotify watch is used per directory. If there are more directories than
+`fs.inotify.max_user_watches`, raise it.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `output_dir` | required | Where the list files are written |
+| `format` | `csv` | `csv`, `tsv` or `jsonl` |
+| `max_rows` | `10000` | Rows per file |
+| `flush_interval_seconds` | `60` | A file is also written after this time |
+| `columns` | `event_type`, `path`, `recursive`, `timestamp` | Columns and their order; `url` can be used too |
+| `header` | `false` | Column names on the first line of CSV and TSV |
+| `log_file` | standard error | Log file, 20 files of 10MB are kept |
+
+Each `[[watch]]` table:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `path` | required | Directory to watch |
+| `url` | none | Prefix that replaces `path` in the `url` column. `file:` URLs are percent-encoded |
+| `events` | `create`, `modify`, `delete` | Events to report |
+| `recursive` | `true` | Watch subdirectories |
+| `include_directories` | `false` | Also report created directories |
+| `include` | all | Regular expressions; only matching files are reported |
+| `exclude` | none | Regular expressions; also applied to the directories below `path` |
+| `exclude_no_extension` | `false` | Leave out files without an extension |
+
+`include` and `exclude` are matched against the local path with `/` as separator.
+The output directory and the log files are never reported.
+
+## Output
+
+| Column | Meaning |
+|---|---|
+| `event_type` | `create`, `modify` or `delete` |
+| `path` | Local path, with `/` as separator |
+| `url` | `path` with the watched directory replaced by `url` |
+| `recursive` | `true`: everything under this path. Only for removed directories |
+| `timestamp` | When the last notification arrived; for `scan`, when it started |
+
+A list file holds the changes to apply, not a history: several changes to one path
+are merged, and deletes come first. It is not an audit log.
+
+- A removed or renamed directory is one `delete` row with `recursive` set and a path
+  ending in `/`. When the system does not say whether the old path was a file or a
+  directory (Windows removals, and renames), there are two rows: the path, and the
+  path with `/` and `recursive`.
+- A directory that appears (created, moved in, renamed) is listed, one `create` row
+  per file.
+- A name that the format cannot hold (a tab or a line break in TSV, a name that is
+  not UTF-8) is skipped and logged.
+
+### Reading the files
+
+- Apply the files in name order, each from top to bottom.
+- A file that has its final name is complete (it is written as `*.tmp` first).
+- The agent never removes the files. The reader does.
+
+## Using with Fess
+
+Start from [dist/agent-fess.toml](dist/agent-fess.toml). `format` must be `csv` or
+`tsv` (`jsonl` is not read), `url` is required, and `columns` needs `recursive`, or
+the content of a removed directory stays in the index.
+
+Create a data store with the handler `CsvListDataStore`. Parameter:
+
+    directories=/path/to/output
+    quote_disabled=false
+    numOfThreads=1
+    delete_old_docs=false
+    time_to_live=52560000
+
+For TSV use `separator_character=\t` and `quote_disabled=true`. With
+`header = true` add `has_header_line=true`.
+
+Script:
+
+    event_type=cell1
+    url=cell2
+    recursive=cell3
+
+Fess deletes the files it has processed (`delete_processed_file`, on by default),
+so it needs that permission on the directory. It reads them in the order of their
+modification time: keep the time if you copy the files to the Fess server. With
+more than one thread, the order of deletes and creates is not kept.
+
+## Security
+
+- The agent may run with many rights. Keep the program, the configuration, the
+  output directory and the log directory writable only by administrators or by the
+  account it runs as.
+- Links and junctions below a watched directory are not followed. A user who can
+  create them in a watched directory and swaps one in while it is being listed
+  could still get names from outside it into the output.
+
+## Limitations
+
+- Changes made while the agent is stopped are not reported.
+- If the system loses notifications (buffer overflow), a warning is logged.
+- Windows does not tell a permission change from a content change; both are `modify`.
+- On Linux, changes that other hosts make on a network share are not notified.
+- On Linux, a directory created while notifications were being lost may stay
+  unwatched until the agent restarts.
+- If a directory is replaced by a file of the same name within one output file, or by
+  another directory when `events` has no `create`, rows for its old content are
+  missing.
+
+## Upgrading from 1.x (Java)
+
+Version 2 is a rewrite with a new configuration format. Sending events to an empros
+server or Elasticsearch was removed. Remove the old WinSW service first, as it has
+the same name `empros-agent`.
+
+| 1.x | 2.x |
+|---|---|
+| `watchPathN` | `[[watch]]` `path` |
+| `pathReplaceOldN` / `NewN` | `url` |
+| `filewatcher.properties.kinds` | `events` |
+| `includePathN` / `excludePathN` | `include` / `exclude` (now matched against the local path) |
+| `excludeNoneFileExtension` (`true` in the shipped file) | `exclude_no_extension` (default `false`) |
+| `eventSizeInRequest`, `operationInterval` | `max_rows`, `flush_interval_seconds` |
+| `scanPathN` | `empros-agent scan` |
+
+## License
+
+Apache License 2.0

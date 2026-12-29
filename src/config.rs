@@ -270,6 +270,25 @@ mod tests {
     }
 
     #[test]
+    fn the_sample_configurations_are_valid() {
+        let sample = Config::parse(include_str!("../dist/agent.toml")).unwrap();
+        assert_eq!(sample.format, Format::Csv);
+        assert!(!sample.watches[0].exclude.is_empty());
+        let fess = Config::parse(include_str!("../dist/agent-fess.toml")).unwrap();
+        assert_eq!(fess.format, Format::Csv);
+        assert_eq!(
+            fess.columns,
+            [
+                Column::EventType,
+                Column::Url,
+                Column::Recursive,
+                Column::Timestamp
+            ]
+        );
+        assert!(fess.watches[0].url.is_some() && !fess.watches[0].include_directories);
+    }
+
+    #[test]
     fn load_resolves_paths_against_the_config_directory() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("agent.toml");
