@@ -72,7 +72,7 @@ pub fn walk(
                     }
                 };
                 let Some(name) = name.to_str() else {
-                    log::warn!("skipped a name that is not UTF-8 in {directory}: {name:?}");
+                    log::warn!("skipped a name that is not UTF-8 in {directory:?}: {name:?}");
                     continue;
                 };
                 let path = format!("{}/{name}", directory.trim_end_matches('/'));
@@ -118,7 +118,7 @@ pub fn scan(config: &Config, stop: Arc<AtomicBool>) -> Result<()> {
 
 fn warn_unless_gone(directory: &str, error: &std::io::Error) {
     if error.kind() != ErrorKind::NotFound {
-        log::warn!("cannot list {directory}: {error}");
+        log::warn!("cannot list {directory:?}: {error}");
     }
 }
 

@@ -82,7 +82,7 @@ pub fn start(index: usize, watch: &WatchConfig, tx: Sender<Msg>) -> Result<Recom
             for path in &event.paths {
                 send(Msg::Error {
                     watch: index,
-                    message: format!("no longer watched (unmounted?): {}", path.display()),
+                    message: format!("no longer watched (unmounted?): {path:?}"),
                 });
             }
         }

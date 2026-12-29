@@ -3,6 +3,8 @@
 
 //! Setup of the resident process.
 
+use std::path::Path;
+
 use flexi_logger::{Cleanup, Criterion, FileSpec, Logger, LoggerHandle, Naming, detailed_format};
 
 use crate::Result;
@@ -14,7 +16,7 @@ pub fn init_logging(config: &Config) -> Result<LoggerHandle> {
     let logger = Logger::try_with_env_or_str("info")?.format(detailed_format);
     let handle = match &config.log_file {
         Some(file) => logger
-            .log_to_file(FileSpec::try_from(file.as_path())?)
+            .log_to_file(log_file(file)?)
             .rotate(
                 Criterion::Size(10 * 1024 * 1024),
                 Naming::Numbers,
@@ -25,6 +27,17 @@ pub fn init_logging(config: &Config) -> Result<LoggerHandle> {
         None => logger.log_to_stderr().start()?,
     };
     Ok(handle)
+}
+
+/// Refuses a link where the logger is going to write: whoever can create it in the log
+/// directory would make the agent append to a file of their choice.
+fn log_file(file: &Path) -> Result<FileSpec> {
+    let spec = FileSpec::try_from(file)?;
+    let current = spec.as_pathbuf(Some("rCURRENT"));
+    if std::fs::symlink_metadata(&current).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("the log file is a link: {}", current.display()).into());
+    }
+    Ok(spec)
 }
 
 /// Gives way to the other work of a file server. Call before starting threads:

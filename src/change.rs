@@ -241,7 +241,7 @@ pub fn real_state(root: &str, path: &str) -> State {
             State::Missing
         }
         Err(e) => {
-            log::warn!("cannot check {path}: {e}");
+            log::warn!("cannot check {path:?}: {e}");
             State::Unreadable
         }
     };
