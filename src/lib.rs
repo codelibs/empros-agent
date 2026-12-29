@@ -3,10 +3,12 @@
 
 //! Watches directories and writes the file changes to list files.
 
+pub mod change;
 pub mod config;
 pub mod filter;
 pub mod paths;
 pub mod record;
+pub mod walk;
 pub mod writer;
 
 /// Result type used across the crate.
