@@ -160,23 +160,37 @@ fn value(record: &Record, column: Column) -> String {
 pub const RETRY: Duration = Duration::from_secs(5);
 
 /// Buffers rows and writes a file for every `max_rows` of them.
-pub struct Output {
+pub struct Output<'a> {
     writer: Writer,
     buffer: Vec<Record>,
     max_rows: usize,
     retry: Duration,
     stop: Arc<AtomicBool>,
+    /// Passes the time between two attempts.
+    idle: Box<dyn FnMut(Duration) + 'a>,
 }
 
-impl Output {
-    pub fn new(writer: Writer, max_rows: usize, retry: Duration, stop: Arc<AtomicBool>) -> Output {
+impl<'a> Output<'a> {
+    pub fn new(
+        writer: Writer,
+        max_rows: usize,
+        retry: Duration,
+        stop: Arc<AtomicBool>,
+    ) -> Output<'a> {
         Output {
             writer,
             buffer: Vec::new(),
             max_rows,
             retry,
             stop,
+            idle: Box::new(std::thread::sleep),
         }
+    }
+
+    /// Runs `idle` instead of sleeping between two attempts.
+    pub fn idle(mut self, idle: impl FnMut(Duration) + 'a) -> Output<'a> {
+        self.idle = Box::new(idle);
+        self
     }
 
     pub fn push(&mut self, record: Record) {
@@ -197,7 +211,7 @@ impl Output {
                 log::error!("stopping, {} rows are lost", self.buffer.len());
                 break;
             }
-            std::thread::sleep(self.retry);
+            (self.idle)(self.retry);
         }
         self.buffer.clear();
     }

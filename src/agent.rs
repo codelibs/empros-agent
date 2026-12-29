@@ -3,12 +3,13 @@
 
 //! The processing loop of the resident agent.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use notify::RecommendedWatcher;
 
@@ -22,7 +23,8 @@ use crate::writer::{Output, RETRY, Writer};
 
 /// One watched directory and what was reported about it since the last output.
 struct Watch {
-    ctx: WatchCtx,
+    /// The watched directory, with `/` as separator.
+    root: String,
     pending: Pending,
     /// `None` once the watched directory is gone.
     watcher: Option<RecommendedWatcher>,
@@ -37,14 +39,68 @@ impl Watch {
             log::warn!("skipped a name that is not UTF-8: {path:?}");
             return;
         };
-        if path == self.ctx.root {
+        if path == self.root {
             if matches!(notice, Notice::Gone(_)) {
-                log::error!("the watched directory was removed or renamed: {path}");
+                log::error!("the watched directory was removed or renamed: {path:?}");
                 self.watcher = None;
             }
             return;
         }
         self.pending.add(path, notice, at);
+    }
+}
+
+/// Where the messages arrive. They are also taken while the output directory cannot be
+/// written, so that repeated notifications are merged instead of queued.
+struct Inbox {
+    rx: Receiver<Msg>,
+    watches: Vec<Watch>,
+    stop: Arc<AtomicBool>,
+    stopped: bool,
+}
+
+impl Inbox {
+    /// Accepts one message, waiting until `until` at the latest.
+    fn receive(&mut self, until: Option<Instant>) {
+        let msg = match until {
+            None => self.rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(until) => self
+                .rx
+                .recv_timeout(until.saturating_duration_since(Instant::now())),
+        };
+        match msg {
+            Ok(Msg::Notice {
+                watch,
+                path,
+                notice,
+                at,
+            }) => self.watches[watch].add(&path, notice, at),
+            Ok(Msg::Overflow { watch }) => log::warn!(
+                "notifications were lost, some changes are missing: {:?}",
+                self.watches[watch].root
+            ),
+            Ok(Msg::Error { watch, message }) => {
+                log::error!("{:?}: {message}", self.watches[watch].root)
+            }
+            Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => {
+                self.stopped = true;
+                // The output gives up instead of retrying for ever.
+                self.stop.store(true, Ordering::SeqCst);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+
+    /// Accepts messages for `time`, or until a stop.
+    fn receive_for(&mut self, time: Duration) {
+        let until = Instant::now() + time;
+        while !self.stopped && Instant::now() < until {
+            self.receive(Some(until));
+        }
+    }
+
+    fn pending(&self) -> usize {
+        self.watches.iter().map(|w| w.pending.len()).sum()
     }
 }
 
@@ -57,74 +113,67 @@ pub fn run(
     stop: Arc<AtomicBool>,
     ready: impl FnOnce(),
 ) -> Result<()> {
+    let mut contexts = Vec::with_capacity(config.watches.len());
     let mut watches = Vec::with_capacity(config.watches.len());
     for (index, watch) in config.watches.iter().enumerate() {
         if !watch.path.is_dir() {
             return Err(format!("not a directory: {}", watch.path.display()).into());
         }
+        let context = WatchCtx::new(config, watch)?;
         watches.push(Watch {
-            ctx: WatchCtx::new(config, watch)?,
+            root: context.root.clone(),
             pending: Pending::default(),
             watcher: Some(watch::start(index, watch, tx.clone())?),
         });
+        contexts.push(context);
     }
     ready();
 
-    let mut output = Output::new(Writer::new(config), config.max_rows, RETRY, stop);
+    let inbox = RefCell::new(Inbox {
+        rx,
+        watches,
+        stop: stop.clone(),
+        stopped: false,
+    });
+    let mut output = Output::new(Writer::new(config), config.max_rows, RETRY, stop)
+        .idle(|time| inbox.borrow_mut().receive_for(time));
     // When the pending paths must be written.
     let mut deadline: Option<Instant> = None;
-    loop {
-        // Checked here too: a steady stream of messages never lets recv_timeout expire.
-        if deadline.is_some_and(|d| Instant::now() >= d) {
-            flush(&mut watches, &mut output);
+    while !inbox.borrow().stopped {
+        let pending = inbox.borrow().pending();
+        // Checked before receiving: a steady stream of messages never lets a wait expire,
+        // and messages may have arrived during the last output.
+        let due = pending >= config.max_rows || deadline.is_some_and(|d| Instant::now() >= d);
+        if pending > 0 && due {
+            flush(&contexts, &inbox, &mut output);
             deadline = None;
+            continue;
         }
-        let msg = match deadline {
-            None => rx.recv().ok(),
-            Some(d) => match rx.recv_timeout(d.saturating_duration_since(Instant::now())) {
-                Ok(msg) => Some(msg),
-                Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => None,
-            },
-        };
-        match msg {
-            None | Some(Msg::Stop) => break,
-            Some(Msg::Notice {
-                watch,
-                path,
-                notice,
-                at,
-            }) => {
-                watches[watch].add(&path, notice, at);
-                let pending: usize = watches.iter().map(|w| w.pending.len()).sum();
-                if pending >= config.max_rows {
-                    flush(&mut watches, &mut output);
-                    deadline = None;
-                } else if pending > 0 && deadline.is_none() {
-                    deadline = Some(Instant::now() + config.flush_interval);
-                }
-            }
-            Some(Msg::Overflow { watch }) => log::warn!(
-                "notifications were lost, some changes are missing: {}",
-                watches[watch].ctx.root
-            ),
-            Some(Msg::Error { watch, message }) => {
-                log::error!("{}: {message}", watches[watch].ctx.root)
-            }
+        if pending > 0 && deadline.is_none() {
+            deadline = Some(Instant::now() + config.flush_interval);
         }
+        inbox.borrow_mut().receive(deadline);
     }
-    flush(&mut watches, &mut output);
+    flush(&contexts, &inbox, &mut output);
     Ok(())
 }
 
 /// Writes one output unit: all deletes first, then files, then directory contents.
-fn flush(watches: &mut [Watch], output: &mut Output) {
-    let mut units = Vec::with_capacity(watches.len());
-    for watch in watches.iter_mut() {
-        let root = &watch.ctx.root;
-        let pending = std::mem::take(&mut watch.pending);
-        units.push(resolve(pending, &watch.ctx, &|path| real_state(root, path)));
-    }
+fn flush(contexts: &[WatchCtx], inbox: &RefCell<Inbox>, output: &mut Output) {
+    // The inbox is borrowed only here: it takes messages while the output retries.
+    let taken: Vec<Pending> = inbox
+        .borrow_mut()
+        .watches
+        .iter_mut()
+        .map(|w| std::mem::take(&mut w.pending))
+        .collect();
+    let mut units: Vec<_> = contexts
+        .iter()
+        .zip(taken)
+        .map(|(context, pending)| {
+            resolve(pending, context, &|path| real_state(&context.root, path))
+        })
+        .collect();
     for unit in &mut units {
         for record in unit.deletes.drain(..) {
             output.push(record);
@@ -138,9 +187,9 @@ fn flush(watches: &mut [Watch], output: &mut Output) {
         }
         walks.push((unit.walks, listed));
     }
-    for (watch, (roots, listed)) in watches.iter().zip(walks) {
+    for (context, (roots, listed)) in contexts.iter().zip(walks) {
         // Never cancelled: the deletes are written, so stopping here would lose files.
-        walk(roots, &watch.ctx, &listed, &|| false, &mut |record| {
+        walk(roots, context, &listed, &|| false, &mut |record| {
             output.push(record)
         });
     }

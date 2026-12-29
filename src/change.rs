@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset};
 
@@ -58,8 +58,19 @@ impl WatchCtx {
             slash(path).ok_or_else(|| format!("path is not UTF-8: {}", path.display()))
         };
         let root = string(&watch.path)?;
+        // Links are resolved: the same directory may be configured under another name.
+        let real_root = real_path(&watch.path);
+        let real_output = real_path(&config.output_dir);
+        if real_root.starts_with(&real_output) {
+            return Err(format!("output_dir must not be or contain the watched {root}").into());
+        }
+        // Notifications for an output directory inside it use the name below the root.
+        let output_dir = match real_output.strip_prefix(&real_root) {
+            Ok(below) => watch.path.join(below),
+            Err(_) => config.output_dir.clone(),
+        };
         let own = OwnFiles {
-            output_dir: string(&config.output_dir)?,
+            output_dir: string(&output_dir)?,
             log_file: config.log_file.as_deref().map(string).transpose()?,
         };
         Ok(WatchCtx {
@@ -273,6 +284,15 @@ fn differs_only_in_case(root: &str, path: &str) -> bool {
             .all(|(a, b)| a.to_lowercase() == b.to_lowercase())
 }
 
+/// The path with links resolved, as far as it exists.
+fn real_path(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => real_path(parent).join(name),
+            _ => path.to_path_buf(),
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,6 +303,41 @@ mod tests {
         let config =
             Config::parse(&format!("output_dir='/o'\n[[watch]]\npath='/w'\n{watch}\n")).unwrap();
         WatchCtx::new(&config, &config.watches[0]).unwrap()
+    }
+
+    fn new_ctx(output: &std::path::Path, watch: &std::path::Path) -> Result<WatchCtx> {
+        let config = Config::parse(&format!(
+            "output_dir='{}'\n[[watch]]\npath='{}'\n",
+            output.display(),
+            watch.display()
+        ))
+        .unwrap();
+        WatchCtx::new(&config, &config.watches[0])
+    }
+
+    #[test]
+    fn output_dir_must_not_contain_the_watched_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let watch = tmp.path().join("watch");
+        std::fs::create_dir(&watch).unwrap();
+        for output in [watch.as_path(), tmp.path()] {
+            assert!(new_ctx(output, &watch).is_err(), "{output:?}");
+        }
+    }
+
+    /// Notifications use the name below the watched directory, not the configured one.
+    #[cfg(unix)]
+    #[test]
+    fn output_dir_reached_through_a_link_is_excluded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let watch = tmp.path().join("watch");
+        std::fs::create_dir(&watch).unwrap();
+        std::os::unix::fs::symlink(&watch, tmp.path().join("alias")).unwrap();
+        // The output directory does not exist yet.
+        let ctx = new_ctx(&tmp.path().join("alias/out"), &watch).unwrap();
+        let root = slash(&watch).unwrap();
+        assert!(!ctx.filter.file(&format!("{root}/out/events.csv")));
+        assert!(ctx.filter.file(&format!("{root}/a.txt")));
     }
 
     /// Rows and walks for notifications on `/w/a`.

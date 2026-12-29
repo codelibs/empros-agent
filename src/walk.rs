@@ -113,6 +113,9 @@ pub fn scan(config: &Config, stop: Arc<AtomicBool>) -> Result<()> {
         );
     }
     output.flush();
+    if stop.load(Ordering::SeqCst) {
+        return Err("stopped before everything was listed".into());
+    }
     Ok(())
 }
 

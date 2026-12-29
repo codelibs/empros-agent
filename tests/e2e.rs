@@ -11,9 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Sender, channel, sync_channel};
 use std::thread::{JoinHandle, sleep};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use empros_agent::agent;
 use empros_agent::change::{Kind, Notice};
@@ -454,4 +454,71 @@ fn scan_lists_files() {
             row("create", path_of(&dirs.watch, "sub/b"), false),
         ]
     );
+}
+
+#[test]
+fn notifications_are_taken_while_the_output_cannot_be_written() {
+    let d = dirs();
+    // A file where the output directory should be.
+    fs::write(&d.out, "").unwrap();
+    fs::write(d.watch.join("a.txt"), "x").unwrap();
+    let config = config(&d.watch, &d.out, "max_rows=1", "");
+    let path = d.watch.join("a.txt");
+    let notice = |notice| Msg::Notice {
+        watch: 0,
+        path: path.clone(),
+        notice,
+        at: chrono::Local::now().fixed_offset(),
+    };
+    // Without a buffer, a message is sent only when the agent is receiving. What the
+    // watcher reports goes elsewhere.
+    let (tx, rx) = sync_channel(0);
+    let (watcher_tx, _watcher_rx) = channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread = {
+        let stop = stop.clone();
+        std::thread::spawn(move || agent::run(&config, watcher_tx, rx, stop, || ()).unwrap())
+    };
+    tx.send(notice(Notice::Appeared)).unwrap();
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut sent = 0;
+    while sent < 100 && Instant::now() < until {
+        match tx.try_send(notice(Notice::Modified)) {
+            Ok(()) => sent += 1,
+            Err(_) => sleep(Duration::from_millis(1)),
+        }
+    }
+    fs::remove_file(&d.out).unwrap();
+    // Both batches are written without any further message.
+    let until = Instant::now() + Duration::from_secs(20);
+    while outputs(&d.out).len() < 2 && Instant::now() < until {
+        sleep(Duration::from_millis(100));
+    }
+    let written = outputs(&d.out).len();
+    stop.store(true, Ordering::SeqCst);
+    tx.send(Msg::Stop).unwrap();
+    thread.join().unwrap();
+    assert_eq!(sent, 100);
+    // The hundred notifications were merged into one row.
+    assert_eq!((written, outputs(&d.out).len()), (2, 2));
+}
+
+/// The list files that are complete.
+fn outputs(out: &Path) -> Vec<PathBuf> {
+    fs::read_dir(out)
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|x| x == "csv"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_stopped_scan_is_an_error() {
+    let d = dirs();
+    fs::write(d.watch.join("a.txt"), "x").unwrap();
+    let config = config(&d.watch, &d.out, "", "");
+    assert!(walk::scan(&config, Arc::new(AtomicBool::new(true))).is_err());
 }

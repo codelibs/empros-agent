@@ -55,7 +55,7 @@ One inotify watch is used per directory. If there are more directories than
 
 | Key | Default | Meaning |
 |---|---|---|
-| `output_dir` | required | Where the list files are written |
+| `output_dir` | required | Where the list files are written. Not a watched directory or one that contains it |
 | `format` | `csv` | `csv`, `tsv` or `jsonl` |
 | `max_rows` | `10000` | Rows per file |
 | `flush_interval_seconds` | `60` | A file is also written after this time |
@@ -113,6 +113,11 @@ Start from [dist/agent-fess.toml](dist/agent-fess.toml). `format` must be `csv` 
 `tsv` (`jsonl` is not read), `url` is required, and `columns` needs `recursive`, or
 the content of a removed directory stays in the index.
 
+Write `url` the way the URLs already in the index are written, because Fess deletes
+by exact or prefix match. The Fess file crawler stores what it finds under a
+directory as `file:/D:/share/...` (one slash), so for such an index use
+`url = 'file:/D:/share/'`.
+
 Create a data store with the handler `CsvListDataStore`. Parameter:
 
     directories=/path/to/output
@@ -147,6 +152,9 @@ more than one thread, the order of deletes and creates is not kept.
 ## Limitations
 
 - Changes made while the agent is stopped are not reported.
+- If a watched directory is removed or renamed, or the system stops watching it, an
+  error is logged and the agent keeps running without it. Restart the agent to watch
+  it again.
 - If the system loses notifications (buffer overflow), a warning is logged.
 - Windows does not tell a permission change from a content change; both are `modify`.
 - On Linux, changes that other hosts make on a network share are not notified.

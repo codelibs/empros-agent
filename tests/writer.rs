@@ -50,7 +50,7 @@ fn write_one(extra: &str, records: &[Record]) -> (String, String) {
     (name, std::fs::read_to_string(&files[0]).unwrap())
 }
 
-fn output(config: &Config, stop: bool) -> Output {
+fn output(config: &Config, stop: bool) -> Output<'static> {
     Output::new(
         Writer::new(config),
         config.max_rows,
