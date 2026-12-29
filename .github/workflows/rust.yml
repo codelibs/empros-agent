@@ -18,3 +18,35 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - name: Windows service
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Check { if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" } }
+          cargo build --release; Check
+          $exe = "$PWD\target\release\empros-agent.exe"
+          $base = "$env:RUNNER_TEMP\service"
+          New-Item -ItemType Directory -Force "$base\watch" | Out-Null
+          # Relative paths are resolved against the directory of this file. The interval is
+          # long, so the row below is written only if stopping the service writes it.
+          @"
+          output_dir = 'out'
+          flush_interval_seconds = 600
+          log_file = 'agent.log'
+          [[watch]]
+          path = 'watch'
+          "@ | Set-Content -Encoding utf8NoBOM "$base\agent.toml"
+          try {
+            & $exe service install -c "$base\agent.toml"; Check
+            Start-Service empros-agent
+            Start-Sleep -Seconds 5
+            Set-Content "$base\watch\a.txt" x
+            Start-Sleep -Seconds 2
+            Stop-Service empros-agent
+            if (-not (Select-String -Path "$base\out\*.csv" -Pattern 'a\.txt' -Quiet)) { throw 'no row for a.txt' }
+            & $exe service uninstall; Check
+            if (Get-Service empros-agent -ErrorAction SilentlyContinue) { throw 'the service is still installed' }
+          } finally {
+            Get-Content "$base\agent*.log" -ErrorAction SilentlyContinue
+          }
