@@ -40,6 +40,8 @@ fn wrong_arguments_show_the_usage() {
         &["run"],
         &["start", "-c", "x"],
         &["scan", "-x", "y"],
+        &["service"],
+        &["service", "install"],
     ] {
         let result = agent(args);
         assert_eq!(result.status.code(), Some(2), "{args:?}");

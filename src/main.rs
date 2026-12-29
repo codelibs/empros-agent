@@ -12,10 +12,18 @@ use empros_agent::config::Config;
 use empros_agent::watch::Msg;
 use empros_agent::{Result, agent, process, walk};
 
-const USAGE: &str = "usage: empros-agent <run|scan> -c <config.toml>";
+const USAGE: &str = "usage: empros-agent <run|scan> -c <config.toml>
+       empros-agent service install -c <config.toml>   (Windows)
+       empros-agent service uninstall                  (Windows)";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(windows)]
+    if let [command, rest @ ..] = args.as_slice()
+        && command == "service"
+    {
+        return service(rest);
+    }
     let (command, config) = match args.as_slice() {
         [command, flag, config] if flag == "-c" => (command.to_str(), PathBuf::from(config)),
         _ => return usage(),
@@ -25,6 +33,10 @@ fn main() -> ExitCode {
         Some("scan") => scan(&config),
         _ => return usage(),
     };
+    exit(result)
+}
+
+fn exit(result: Result<()>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -32,6 +44,23 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(windows)]
+fn service(args: &[OsString]) -> ExitCode {
+    use empros_agent::service;
+
+    let result = match args {
+        [command, flag, config] if flag == "-c" && command == "install" => {
+            service::install(Path::new(config))
+        }
+        [command, flag, config] if flag == "-c" && command == "run" => {
+            service::run(Path::new(config))
+        }
+        [command] if command == "uninstall" => service::uninstall(),
+        _ => return usage(),
+    };
+    exit(result)
 }
 
 fn usage() -> ExitCode {

@@ -10,6 +10,8 @@ pub mod filter;
 pub mod paths;
 pub mod process;
 pub mod record;
+#[cfg(windows)]
+pub mod service;
 pub mod walk;
 pub mod watch;
 pub mod writer;

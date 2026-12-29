@@ -1,0 +1,13 @@
+[Unit]
+Description=empros-agent (writes file change events to list files)
+After=local-fs.target remote-fs.target
+
+[Service]
+ExecStart=/opt/empros-agent/empros-agent run -c /etc/empros-agent/agent.toml
+Restart=on-failure
+# The agent only reads the watched directories and writes the output and the log.
+# A dedicated account is safer than root.
+#User=empros-agent
+
+[Install]
+WantedBy=multi-user.target
