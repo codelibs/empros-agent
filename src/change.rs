@@ -340,6 +340,30 @@ mod tests {
         assert!(ctx.filter.file(&format!("{root}/a.txt")));
     }
 
+    /// The administrative share is another name for the same directory.
+    #[cfg(windows)]
+    #[test]
+    fn output_dir_reached_through_a_share_is_excluded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let watch = tmp.path().join("watch");
+        std::fs::create_dir(&watch).unwrap();
+        let path = tmp.path().to_str().unwrap();
+        let share = PathBuf::from(format!(r"\\localhost\{}${}", &path[..1], &path[2..]));
+        if !share.is_dir() {
+            // Only administrators can use it. CI runs as one.
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "{share:?} is not reachable"
+            );
+            return;
+        }
+        let ctx = new_ctx(&share.join("watch").join("out"), &watch).unwrap();
+        let root = slash(&watch).unwrap();
+        assert!(!ctx.filter.file(&format!("{root}/out/events.csv")));
+        assert!(ctx.filter.file(&format!("{root}/a.txt")));
+        assert!(new_ctx(&share, &watch).is_err());
+    }
+
     /// Rows and walks for notifications on `/w/a`.
     fn resolve_a(watch: &str, notices: &[Notice], state: State) -> (Vec<String>, Vec<String>) {
         let mut pending = Pending::default();
