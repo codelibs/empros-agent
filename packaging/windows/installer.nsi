@@ -3,7 +3,7 @@
 ;
 ;   setup.exe /S /WATCH="D:\share"     unattended; /WATCH is needed without a configuration
 ;
-; Exit code: 0 installed, 2 installed but the service did not start, otherwise not installed.
+; Exit code: 0 installed, 2 installed but the service did not start, otherwise it failed.
 
 ; Earlier versions let a local user take over an installation (CVE-2025-43715).
 !if ${NSIS_PACKEDVERSION} < 0x03011000
@@ -130,7 +130,7 @@ Function .onInit
     nsExec::Exec '"$SYSDIR\sc.exe" query ${NAME}'
     Pop $0
     ${If} $0 == 0
-      !insertmacro Fail "A service named ${NAME} already exists. Remove it, then run the setup again."
+      !insertmacro Fail "A service named ${NAME} already exists. Remove it (empros-agent service uninstall), then run the setup again."
     ${EndIf}
   ${EndIf}
 
@@ -210,6 +210,10 @@ Section
   ClearErrors
   File "${STAGE}\*.*"
   ${If} ${Errors}
+    ${If} $Upgrade == "1"
+      nsExec::Exec '"$SYSDIR\net.exe" start ${NAME}'
+      Pop $0
+    ${EndIf}
     !insertmacro Fail "Cannot write to $INSTDIR."
   ${EndIf}
 
@@ -261,7 +265,7 @@ Section Uninstall
   nsExec::ExecToLog '"$INSTDIR\empros-agent.exe" service uninstall'
   Pop $0
   Delete "$INSTDIR\empros-agent.exe"
-  Delete "$INSTDIR\agent.toml"
+  Delete "$INSTDIR\agent-sample.toml"
   Delete "$INSTDIR\agent-fess.toml"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"

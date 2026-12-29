@@ -39,11 +39,6 @@ contents:
     dst: /usr/share/doc/empros-agent/agent-fess.toml
     file_info:
       mode: 0644
-  # The list files name the files of the watched directories.
-  - dst: /var/lib/empros-agent
-    type: dir
-    file_info:
-      mode: 0750
 
 scripts:
   postinstall: packaging/linux/postinstall.sh

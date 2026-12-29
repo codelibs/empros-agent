@@ -52,7 +52,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
           rustup default stable
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          # The ARM image comes with an NSIS that is too old, so both get this version.
+          choco upgrade nsis --version=3.13.0 -y --no-progress
       - run: cargo test --release --target ${{ matrix.target }}
       - run: cargo build --release --target ${{ matrix.target }}
       - run: ./packaging/windows/package.ps1 ${{ matrix.target }} ${{ matrix.arch }}

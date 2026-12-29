@@ -26,7 +26,7 @@ Unattended, from an administrator prompt:
     start /wait empros-agent-<version>-windows-x86_64-setup.exe /S /WATCH="D:\share"
 
 The exit code is 0 when installed, 2 when installed but the service did not start, and
-otherwise nothing was installed. `/WATCH` is not needed when there is a configuration.
+otherwise the installation failed. `/WATCH` is not needed when there is a configuration.
 
 The configuration (`agent.toml`), the list files (`output`) and the log (`logs`) are in
 `C:\ProgramData\empros-agent`, which only administrators and the service can open.
@@ -36,7 +36,8 @@ After a change of the configuration, restart the service:
     net start empros-agent
 
 Running a newer setup upgrades the program and keeps the configuration. Uninstalling
-keeps that folder too.
+keeps that folder too. To run the service with another account, give it access to the
+folder.
 
 ### Linux
 
@@ -59,7 +60,9 @@ One inotify watch is used per directory. If there are more directories than
 
 The `zip` (Windows) and `tar.gz` (Linux) files hold the program and sample files for a
 manual installation. On Windows, extract them where only administrators can write, for
-example under `C:\Program Files`, and use `service install`. On Linux, put the program in
+example under `C:\Program Files`, copy `agent-sample.toml` to `agent.toml`, edit it and
+use `service install`. To change to the setup program later, run `service uninstall`, run
+the setup, and move your settings into its `agent.toml`. On Linux, put the program in
 `/usr/bin`, `agent.toml` in `/etc/empros-agent/` and `empros-agent.service` in
 `/etc/systemd/system/`.
 
@@ -181,6 +184,13 @@ so it needs that permission on the directory. With the Windows setup, only admin
 can open it until you add the account of Fess:
 
     icacls C:\ProgramData\empros-agent\output /grant "DOMAIN\fess:(OI)(CI)M"
+
+With the Linux packages, `/var/lib/empros-agent` is only open to root; give the account of
+Fess access, for example:
+
+    sudo setfacl -m u:fess:rx /var/lib/empros-agent
+    sudo mkdir -p /var/lib/empros-agent/output
+    sudo setfacl -m u:fess:rwx -m d:u:fess:r /var/lib/empros-agent/output
 
 Fess reads the files in the order of their modification time: keep the time if you copy
 them to the Fess server. With more than one thread, the order of deletes and creates is

@@ -14,7 +14,9 @@ $name = "empros-agent-$version-windows-$Arch"
 $stage = Join-Path $dist $name
 Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item "target\$Target\release\empros-agent.exe", README.md, LICENSE, dist\agent.toml, dist\agent-fess.toml -Destination $stage
+Copy-Item "target\$Target\release\empros-agent.exe", README.md, LICENSE, dist\agent-fess.toml -Destination $stage
+# Not "agent.toml": a newer zip or setup must not replace the configuration of a user.
+Copy-Item dist\agent.toml -Destination (Join-Path $stage 'agent-sample.toml')
 Compress-Archive -Path $stage -DestinationPath "$dist\$name.zip"
 
 $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
