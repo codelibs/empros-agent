@@ -4,6 +4,8 @@
 //! Watches directories and writes the file changes to list files.
 
 pub mod config;
+pub mod record;
+pub mod writer;
 
 /// Result type used across the crate.
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
