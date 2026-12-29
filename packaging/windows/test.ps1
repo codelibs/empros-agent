@@ -18,7 +18,9 @@ function Setup([string[]]$arguments) {
 }
 function Uninstall {
     # _?= makes the uninstaller run in place, so that -Wait waits for it. It goes last, unquoted.
+    $manual = Test-Path "$program\agent.toml"
     Start-Process "$program\uninstall.exe" -ArgumentList '/S', "_?=$program" -Wait
+    Assert ((Test-Path "$program\agent.toml") -eq $manual) 'the uninstaller removed a configuration it did not install'
     Assert (-not (Get-Service empros-agent -ErrorAction SilentlyContinue)) 'the service is still registered'
     Assert (-not (Test-Path "$program\empros-agent.exe")) 'the program is still there'
     Assert (Test-Path "$data\agent.toml") 'the configuration was removed'
@@ -46,7 +48,12 @@ Assert ((Setup '/S') -ne 0) 'installed without a folder to watch'
 Assert ((Setup '/S', '/WATCH=relative') -ne 0) 'accepted a relative folder'
 Assert (-not (Test-Path $data)) 'a refused setup left the data folder'
 
+# A configuration beside the program, from a manual install of the zip, is left alone.
+New-Item -ItemType Directory $program | Out-Null
+Set-Content "$program\agent.toml" 'mine'
+
 Assert ((Setup '/S', $watch) -eq 0) 'the install failed'
+Assert ((Get-Content "$program\agent.toml") -eq 'mine') 'the setup replaced a configuration beside the program'
 Assert ((Get-Service empros-agent).Status -eq 'Running') 'the service is not running'
 $command = (Get-CimInstance Win32_Service -Filter "Name='empros-agent'").PathName
 Assert ($command.StartsWith("`"$program\empros-agent.exe`"")) "the program path is not quoted: $command"

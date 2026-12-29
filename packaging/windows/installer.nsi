@@ -5,6 +5,11 @@
 ;
 ; Exit code: 0 installed, 2 installed but the service did not start, otherwise not installed.
 
+; Earlier versions let a local user take over an installation (CVE-2025-43715).
+!if ${NSIS_PACKEDVERSION} < 0x03011000
+  !error "NSIS 3.11 or later is required"
+!endif
+
 Unicode true
 !include "LogicLib.nsh"
 !include "MUI2.nsh"

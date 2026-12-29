@@ -23,7 +23,10 @@ sleep 1
 sudo systemctl stop empros-agent
 sudo grep -r "create,$share/first.txt" /var/lib/empros-agent/output
 
-# An upgrade keeps the configuration and restarts a running service.
+# An upgrade keeps the configuration and who the administrator gave the data to, and
+# restarts a running service.
+sudo chown nobody /var/lib/empros-agent
+sudo chmod 0755 /var/lib/empros-agent
 sudo systemctl start empros-agent
 pid=$(systemctl show -p MainPID --value empros-agent)
 sudo apt-get install -y --reinstall "$deb"
@@ -31,6 +34,7 @@ sleep 2
 systemctl is-active --quiet empros-agent
 test "$(systemctl show -p MainPID --value empros-agent)" != "$pid"
 grep -F "$share" /etc/empros-agent/agent.toml
+test "$(stat -c '%U %a' /var/lib/empros-agent)" = "nobody 755"
 
 sudo apt-get remove -y empros-agent
 test "$(systemctl is-active empros-agent || true)" != active
