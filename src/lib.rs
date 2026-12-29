@@ -4,6 +4,8 @@
 //! Watches directories and writes the file changes to list files.
 
 pub mod config;
+pub mod filter;
+pub mod paths;
 pub mod record;
 pub mod writer;
 
