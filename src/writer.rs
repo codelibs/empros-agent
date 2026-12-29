@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
@@ -24,6 +24,8 @@ pub struct Writer {
     /// Time used in the last file name. It never goes back, so names keep the write order.
     last: DateTime<Utc>,
     sequence: u32,
+    /// Modification time of the last file. It increases by a millisecond or more.
+    modified: SystemTime,
 }
 
 impl Writer {
@@ -35,6 +37,7 @@ impl Writer {
             header: config.header,
             last: DateTime::<Utc>::MIN_UTC,
             sequence: 0,
+            modified: SystemTime::UNIX_EPOCH,
         }
     }
 
@@ -48,6 +51,9 @@ impl Writer {
             self.last = now;
             self.sequence = 0;
         }
+        // A reader may order the files by modification time, which file systems record too
+        // coarsely to tell apart files written in quick succession.
+        self.modified = SystemTime::now().max(self.modified + Duration::from_millis(1));
         let extension = match self.format {
             Format::Csv => "csv",
             Format::Tsv => "tsv",
@@ -73,7 +79,10 @@ impl Writer {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             };
-            let result = file.write_all(&content).and_then(|()| file.sync_all());
+            let result = file
+                .write_all(&content)
+                .and_then(|()| file.set_modified(self.modified))
+                .and_then(|()| file.sync_all());
             // Windows cannot rename an open file.
             drop(file);
             let result = result.and_then(|()| std::fs::rename(&tmp, &path));

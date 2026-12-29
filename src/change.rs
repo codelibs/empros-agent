@@ -8,6 +8,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, FixedOffset};
+use same_file::Handle;
 
 use crate::Result;
 use crate::config::{Config, EventType, WatchConfig};
@@ -58,16 +59,16 @@ impl WatchCtx {
             slash(path).ok_or_else(|| format!("path is not UTF-8: {}", path.display()))
         };
         let root = string(&watch.path)?;
-        // Links are resolved: the same directory may be configured under another name.
-        let real_root = real_path(&watch.path);
+        // Compared as directories, not as names: a link, a share or a mapped drive leads to
+        // the same one under another name.
         let real_output = real_path(&config.output_dir);
-        if real_root.starts_with(&real_output) {
+        if below(&real_path(&watch.path), &real_output).is_some() {
             return Err(format!("output_dir must not be or contain the watched {root}").into());
         }
         // Notifications for an output directory inside it use the name below the root.
-        let output_dir = match real_output.strip_prefix(&real_root) {
-            Ok(below) => watch.path.join(below),
-            Err(_) => config.output_dir.clone(),
+        let output_dir = match below(&real_output, &watch.path) {
+            Some(rest) => watch.path.join(rest),
+            None => config.output_dir.clone(),
         };
         let own = OwnFiles {
             output_dir: string(&output_dir)?,
@@ -282,6 +283,15 @@ fn differs_only_in_case(root: &str, path: &str) -> bool {
             .iter()
             .zip(&names)
             .all(|(a, b)| a.to_lowercase() == b.to_lowercase())
+}
+
+/// The part of `dir` below `top`, when `dir` or a directory above it is `top`.
+fn below<'a>(dir: &'a Path, top: &Path) -> Option<&'a Path> {
+    let top = Handle::from_path(top).ok()?;
+    let ancestor = dir
+        .ancestors()
+        .find(|a| Handle::from_path(a).is_ok_and(|a| a == top))?;
+    dir.strip_prefix(ancestor).ok()
 }
 
 /// The path with links resolved, as far as it exists.
