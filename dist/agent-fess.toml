@@ -1,0 +1,11 @@
+# empros-agent for the Fess CSV list data store. See README.md for the Fess side.
+
+output_dir = 'C:\empros-agent\output'
+log_file = 'C:\empros-agent\logs\agent.log'
+columns = ["event_type", "url", "recursive", "timestamp"]
+
+[[watch]]
+path = 'D:\share'
+url = 'smb://fileserver/share/'   # the form of the URLs in the Fess index
+exclude = ['(^|/)~\$', '\.tmp$', '(^|/)Thumbs\.db$', '(^|/)desktop\.ini$',
+           '(^|/)\$RECYCLE\.BIN(/|$)', '(^|/)System Volume Information(/|$)']

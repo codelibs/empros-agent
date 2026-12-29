@@ -1,0 +1,24 @@
+# empros-agent: writes the changes under the watched directories to list files.
+#
+# Relative paths are resolved against the directory of this file.
+# Keep this file, the program, the output and the log where only administrators
+# (or the account the agent runs as) can write.
+
+output_dir = 'C:\empros-agent\output'
+log_file = 'C:\empros-agent\logs\agent.log'   # without it, the standard error
+#format = "csv"                  # csv | tsv | jsonl
+#max_rows = 10000                # rows per output file
+#flush_interval_seconds = 60     # a file is also written after this time
+#columns = ["event_type", "path", "recursive", "timestamp"]   # and "url"
+#header = false                  # column names on the first line (csv, tsv)
+
+[[watch]]
+path = 'D:\share'
+#url = 'smb://fileserver/share/' # replaces the path in the "url" column
+#events = ["create", "modify", "delete"]
+#recursive = true
+#include_directories = false     # also report created directories
+#include = ['\.txt$']            # files to report, all by default
+exclude = ['(^|/)~\$', '\.tmp$', '(^|/)Thumbs\.db$', '(^|/)desktop\.ini$',
+           '(^|/)\$RECYCLE\.BIN(/|$)', '(^|/)System Volume Information(/|$)']
+#exclude_no_extension = false
