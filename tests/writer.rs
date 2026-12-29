@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::DateTime;
 use empros_agent::config::{Config, EventType};
@@ -177,4 +177,25 @@ fn gives_up_when_stopping() {
     let mut out = output(&config(&target, ""), true);
     out.push(record(EventType::Create, "/w/a", false));
     out.flush();
+}
+
+/// Fess reads the files in the order of their modification times, in milliseconds.
+#[test]
+fn modification_times_increase_with_the_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut writer = Writer::new(&config(dir.path(), ""));
+    for _ in 0..200 {
+        writer
+            .write_file(&[record(EventType::Create, "/w/a", false)])
+            .unwrap();
+    }
+    let times: Vec<u128> = files(dir.path())
+        .iter()
+        .map(|file| {
+            let modified = std::fs::metadata(file).unwrap().modified().unwrap();
+            modified.duration_since(UNIX_EPOCH).unwrap().as_millis()
+        })
+        .collect();
+    assert_eq!(times.len(), 200);
+    assert!(times.is_sorted_by(|a, b| a < b), "{times:?}");
 }

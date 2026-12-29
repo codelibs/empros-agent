@@ -143,6 +143,7 @@ dependencies = [
  "notify",
  "percent-encoding",
  "regex",
+ "same-file",
  "serde",
  "serde_json",
  "tempfile",

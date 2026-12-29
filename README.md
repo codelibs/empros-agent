@@ -77,7 +77,9 @@ Each `[[watch]]` table:
 | `exclude_no_extension` | `false` | Leave out files without an extension |
 
 `include` and `exclude` are matched against the local path with `/` as separator.
-The output directory and the log files are never reported.
+The output directory and the log files are never reported. `output_dir` is recognised
+inside a watched directory also through a link, a mapped drive or a share, but not
+through a share of a directory below the watched one.
 
 ## Output
 
@@ -105,6 +107,8 @@ are merged, and deletes come first. It is not an audit log.
 
 - Apply the files in name order, each from top to bottom.
 - A file that has its final name is complete (it is written as `*.tmp` first).
+- The modification times increase in the same order, by a millisecond or more, if the
+  file system lets the agent set them.
 - The agent never removes the files. The reader does.
 
 ## Using with Fess
