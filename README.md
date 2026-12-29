@@ -107,7 +107,8 @@ are merged, and deletes come first. It is not an audit log.
 
 - Apply the files in name order, each from top to bottom.
 - A file that has its final name is complete (it is written as `*.tmp` first).
-- The modification times increase in the same order, by a millisecond or more.
+- The modification times increase in the same order, by a millisecond or more, if the
+  file system lets the agent set them.
 - The agent never removes the files. The reader does.
 
 ## Using with Fess

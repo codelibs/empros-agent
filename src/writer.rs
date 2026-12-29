@@ -3,17 +3,21 @@
 
 //! Writes rows to list files.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Once};
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
 use crate::config::{Column, Config, Format};
 use crate::record::Record;
+
+/// How far file times may run ahead of the clock. Beyond that the clock was set back, and
+/// following the last file would hold the new ones in the future.
+const AHEAD: Duration = Duration::from_secs(60);
 
 /// Writes one file per call. A file appears under its final name only when complete.
 pub struct Writer {
@@ -53,7 +57,13 @@ impl Writer {
         }
         // A reader may order the files by modification time, which file systems record too
         // coarsely to tell apart files written in quick succession.
-        self.modified = SystemTime::now().max(self.modified + Duration::from_millis(1));
+        let now = SystemTime::now();
+        let next = self.modified + Duration::from_millis(1);
+        self.modified = if next > now + AHEAD {
+            now
+        } else {
+            now.max(next)
+        };
         let extension = match self.format {
             Format::Csv => "csv",
             Format::Tsv => "tsv",
@@ -79,10 +89,7 @@ impl Writer {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             };
-            let result = file
-                .write_all(&content)
-                .and_then(|()| file.set_modified(self.modified))
-                .and_then(|()| file.sync_all());
+            let result = fill(&mut file, &content, |file| file.set_modified(self.modified));
             // Windows cannot rename an open file.
             drop(file);
             let result = result.and_then(|()| std::fs::rename(&tmp, &path));
@@ -153,6 +160,24 @@ impl Writer {
     fn values(&self, record: &Record) -> Vec<String> {
         self.columns.iter().map(|&c| value(record, c)).collect()
     }
+}
+
+/// Writes the content and gives the file its modification time.
+fn fill(
+    file: &mut File,
+    content: &[u8],
+    set_time: impl FnOnce(&File) -> io::Result<()>,
+) -> io::Result<()> {
+    file.write_all(content)?;
+    // The time only helps a reader that sorts by it. Some file systems, such as a CIFS
+    // mount owned by another user, allow writing but not this: the rows matter more.
+    if let Err(e) = set_time(file) {
+        static WARNED: Once = Once::new();
+        WARNED.call_once(|| {
+            log::warn!("cannot set file times, so they may not tell the order of the files: {e}");
+        });
+    }
+    file.sync_all()
 }
 
 fn value(record: &Record, column: Column) -> String {
@@ -283,5 +308,27 @@ mod tests {
             .unwrap();
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
         assert!(dir.path().join(SECOND).is_file());
+    }
+
+    #[test]
+    fn a_file_whose_time_cannot_be_set_is_still_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        let mut file = File::create(&path).unwrap();
+        let refused = |_: &File| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        fill(&mut file, b"row", refused).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"row");
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_leave_file_times_in_the_future() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = writer_with_known_name(dir.path());
+        // As if a file had been written an hour ahead of what the clock says now.
+        writer.modified = SystemTime::now() + Duration::from_secs(3600);
+        writer.write_file(&records()).unwrap();
+        let file = std::fs::read_dir(dir.path()).unwrap().next().unwrap();
+        let modified = file.unwrap().metadata().unwrap().modified().unwrap();
+        assert!(modified < SystemTime::now() + Duration::from_secs(120));
     }
 }
