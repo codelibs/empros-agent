@@ -230,7 +230,7 @@ mod tests {
         let t = tree();
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("secret"), "").unwrap();
-        let link = t.path().join("a/link");
+        let link = t.path().join("a").join("link");
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(outside.path(), &link).unwrap();
