@@ -6,6 +6,9 @@ cd "$(dirname "$0")/../.."
 deb=$(ls "$PWD"/target/dist/*.deb)
 share=$(mktemp -d)
 
+# Whoever extracts the archive as root must not get files of the user that built it.
+test -z "$(tar --numeric-owner -tvzf target/dist/*.tar.gz | awk '$2 != "0/0"')"
+
 sudo apt-get install -y "$deb"
 # Nothing runs before the watched directory is configured.
 test "$(systemctl is-enabled empros-agent || true)" = disabled

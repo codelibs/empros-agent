@@ -66,3 +66,24 @@ Uninstall
 Assert ((Setup '/S') -eq 0) 'the reinstall failed'
 Assert ((Get-Service empros-agent).Status -eq 'Running') 'the service is not running after the reinstall'
 Uninstall
+
+# A folder that took the place of ours is not trusted, even after an install here.
+$onlyAdmins = '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F'
+function Refused([string]$why) {
+    Assert ((Setup '/S', $watch) -ne 0) "installed over $why"
+    Assert (-not (Test-Path $program)) "something was installed over $why"
+}
+
+Remove-Item -Recurse -Force $data
+New-Item -ItemType Directory $data | Out-Null
+icacls $data /inheritance:r /grant:r $onlyAdmins | Out-Null
+icacls $data /setowner '*S-1-5-32-545' | Out-Null   # as if an ordinary user had made it
+Refused 'a folder that no administrator owns'
+Remove-Item $data
+
+$elsewhere = Join-Path $env:RUNNER_TEMP 'elsewhere'
+New-Item -ItemType Directory $elsewhere | Out-Null
+icacls $elsewhere /inheritance:r /grant:r $onlyAdmins | Out-Null
+icacls $elsewhere /setowner '*S-1-5-32-544' | Out-Null
+New-Item -ItemType Junction -Path $data -Target $elsewhere | Out-Null
+Refused 'a link to another folder'
