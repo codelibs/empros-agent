@@ -8,7 +8,7 @@ use std::io::ErrorKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use chrono::{DateTime, FixedOffset, Local};
+use jiff::ZonedDateTime;
 
 use crate::Result;
 use crate::change::{WatchCtx, has_link};
@@ -19,7 +19,7 @@ use crate::writer::{Output, RETRY, Writer};
 /// Emits a `create` row for what is inside `roots`. Links are not followed.
 /// Paths in `skip` already have a row. `cancel` stops the listing.
 pub fn walk(
-    roots: Vec<(String, DateTime<FixedOffset>)>,
+    roots: Vec<(String, ZonedDateTime)>,
     ctx: &WatchCtx,
     skip: &HashSet<String>,
     cancel: &dyn Fn() -> bool,
@@ -28,7 +28,7 @@ pub fn walk(
     if !ctx.events.contains(&EventType::Create) {
         return;
     }
-    let roots: BTreeMap<String, DateTime<FixedOffset>> = roots.into_iter().collect();
+    let roots: BTreeMap<String, ZonedDateTime> = roots.into_iter().collect();
     for (root, at) in &roots {
         // A root inside another one is listed with it.
         let covered = ctx.recursive
@@ -40,7 +40,7 @@ pub fn walk(
         }
         let mut emit = |path: String| {
             if !skip.contains(&path) {
-                sink(ctx.record(EventType::Create, path, false, *at));
+                sink(ctx.record(EventType::Create, path, false, at.clone()));
             }
         };
         if ctx.include_directories && *root != ctx.root {
@@ -96,7 +96,7 @@ pub fn walk(
 
 /// Writes a `create` row for every file that exists now.
 pub fn scan(config: &Config, stop: Arc<AtomicBool>) -> Result<()> {
-    let at = Local::now().fixed_offset();
+    let at = ZonedDateTime::now();
     let mut output = Output::new(Writer::new(config), config.max_rows, RETRY, stop.clone());
     for watch in &config.watches {
         if !watch.path.is_dir() {
@@ -105,7 +105,7 @@ pub fn scan(config: &Config, stop: Arc<AtomicBool>) -> Result<()> {
         let mut ctx = WatchCtx::new(config, watch)?;
         ctx.events = vec![EventType::Create];
         walk(
-            vec![(ctx.root.clone(), at)],
+            vec![(ctx.root.clone(), at.clone())],
             &ctx,
             &HashSet::new(),
             &|| stop.load(Ordering::SeqCst),
@@ -156,7 +156,7 @@ mod tests {
         ))
         .unwrap();
         let ctx = WatchCtx::new(&config, &config.watches[0]).unwrap();
-        let at = DateTime::parse_from_rfc3339("2026-01-02T03:04:05+09:00").unwrap();
+        let at: ZonedDateTime = "2026-01-02T03:04:05+09:00[+09:00]".parse().unwrap();
         let full = |p: &&str| {
             if p.is_empty() {
                 root.clone()
@@ -166,7 +166,7 @@ mod tests {
         };
         let mut out = Vec::new();
         walk(
-            roots.iter().map(|p| (full(p), at)).collect(),
+            roots.iter().map(|p| (full(p), at.clone())).collect(),
             &ctx,
             &skip.iter().map(full).collect(),
             &|| cancel,

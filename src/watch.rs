@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
-use chrono::{DateTime, FixedOffset, Local};
+use jiff::ZonedDateTime;
 use notify::event::{ModifyKind, RemoveKind, RenameMode};
 use notify::{
     Config, ErrorKind, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher,
@@ -23,7 +23,7 @@ pub enum Msg {
         watch: usize,
         path: PathBuf,
         notice: Notice,
-        at: DateTime<FixedOffset>,
+        at: ZonedDateTime,
     },
     Overflow {
         watch: usize,
@@ -60,7 +60,7 @@ pub fn notice(kind: &EventKind) -> Option<Notice> {
 /// Starts watching one directory. Notifications are only queued.
 pub fn start(index: usize, watch: &WatchConfig, tx: Sender<Msg>) -> Result<RecommendedWatcher> {
     let handler = move |result: notify::Result<Event>| {
-        let at = Local::now().fixed_offset();
+        let at = ZonedDateTime::now();
         // A send fails only while the agent is stopping.
         let send = |msg| {
             let _ = tx.send(msg);
@@ -92,7 +92,7 @@ pub fn start(index: usize, watch: &WatchConfig, tx: Sender<Msg>) -> Result<Recom
                     watch: index,
                     path,
                     notice,
-                    at,
+                    at: at.clone(),
                 });
             }
         }

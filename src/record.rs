@@ -3,7 +3,7 @@
 
 //! One output row.
 
-use chrono::{DateTime, FixedOffset};
+use jiff::ZonedDateTime;
 
 use crate::config::EventType;
 
@@ -13,5 +13,5 @@ pub struct Record {
     pub path: String,
     pub url: String,
     pub recursive: bool,
-    pub timestamp: DateTime<FixedOffset>,
+    pub timestamp: ZonedDateTime,
 }

@@ -18,12 +18,27 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # The runners are in UTC, which is also what is written when the time zone of the
+      # system cannot be found. So the offset of rows is checked in another zone.
+      - name: Linux local time
+        if: runner.os == 'Linux'
+        run: |
+          sudo timedatectl set-timezone Asia/Tokyo
+          cargo build
+          base="$RUNNER_TEMP/time"
+          mkdir -p "$base/watch"
+          touch "$base/watch/a.txt"
+          printf "output_dir = 'out'\n[[watch]]\npath = 'watch'\n" > "$base/agent.toml"
+          env -u TZ target/debug/empros-agent scan -c "$base/agent.toml"
+          cat "$base"/out/*.csv
+          grep -q 'a\.txt,.*+09:00$' "$base"/out/*.csv
       - name: Windows service
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           function Check { if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" } }
+          tzutil /s "Tokyo Standard Time"; Check
           cargo build --release; Check
           $exe = "$PWD\target\release\empros-agent.exe"
           $base = "$env:RUNNER_TEMP\service"
@@ -44,7 +59,10 @@ jobs:
             Set-Content "$base\watch\a.txt" x
             Start-Sleep -Seconds 2
             Stop-Service empros-agent
-            if (-not (Select-String -Path "$base\out\*.csv" -Pattern 'a\.txt' -Quiet)) { throw 'no row for a.txt' }
+            Get-Content "$base\out\*.csv"
+            if (-not (Select-String -Path "$base\out\*.csv" -Pattern 'a\.txt,.*\+09:00$' -Quiet)) {
+              throw 'no row for a.txt with the local offset'
+            }
             & $exe service uninstall; Check
             if (Get-Service empros-agent -ErrorAction SilentlyContinue) { throw 'the service is still installed' }
           } finally {

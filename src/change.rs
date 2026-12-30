@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, FixedOffset};
+use jiff::ZonedDateTime;
 use same_file::Handle;
 
 use crate::Result;
@@ -89,7 +89,7 @@ impl WatchCtx {
         event_type: EventType,
         path: String,
         recursive: bool,
-        timestamp: DateTime<FixedOffset>,
+        timestamp: ZonedDateTime,
     ) -> Record {
         Record {
             event_type,
@@ -111,7 +111,7 @@ struct Flags {
     gone_dir: bool,
     last_gone: bool,
     /// Time of the last notification.
-    at: DateTime<FixedOffset>,
+    at: ZonedDateTime,
 }
 
 /// Notifications not yet written, merged by path.
@@ -119,14 +119,14 @@ struct Flags {
 pub struct Pending(BTreeMap<String, Flags>);
 
 impl Pending {
-    pub fn add(&mut self, path: String, notice: Notice, at: DateTime<FixedOffset>) {
+    pub fn add(&mut self, path: String, notice: Notice, at: ZonedDateTime) {
         let flags = self.0.entry(path).or_insert(Flags {
             appeared: false,
             modified: false,
             gone_file: false,
             gone_dir: false,
             last_gone: false,
-            at,
+            at: at.clone(),
         });
         flags.at = at;
         flags.last_gone = matches!(notice, Notice::Gone(_));
@@ -155,7 +155,7 @@ impl Pending {
 pub struct Resolved {
     pub deletes: Vec<Record>,
     pub upserts: Vec<Record>,
-    pub walks: Vec<(String, DateTime<FixedOffset>)>,
+    pub walks: Vec<(String, ZonedDateTime)>,
 }
 
 /// Decides the rows from what is at each path now and what was reported about it, so
@@ -184,11 +184,16 @@ impl Resolved {
             return;
         }
         if flags.gone_file && ctx.filter.file(path) {
-            let record = ctx.record(EventType::Delete, path.to_string(), false, flags.at);
+            let record = ctx.record(EventType::Delete, path.to_string(), false, flags.at.clone());
             self.deletes.push(record);
         }
         if recursive && flags.gone_dir && ctx.filter.dir(path) {
-            let record = ctx.record(EventType::Delete, format!("{path}/"), true, flags.at);
+            let record = ctx.record(
+                EventType::Delete,
+                format!("{path}/"),
+                true,
+                flags.at.clone(),
+            );
             self.deletes.push(record);
         }
     }
@@ -203,7 +208,8 @@ impl Resolved {
             return;
         };
         if ctx.filter.file(&path) {
-            self.upserts.push(ctx.record(event, path, false, flags.at));
+            self.upserts
+                .push(ctx.record(event, path, false, flags.at.clone()));
         }
     }
 
@@ -217,9 +223,14 @@ impl Resolved {
             return;
         }
         if walk {
-            self.walks.push((path, flags.at));
+            self.walks.push((path, flags.at.clone()));
         } else if flags.appeared && create && ctx.include_directories {
-            let record = ctx.record(EventType::Create, format!("{path}/"), false, flags.at);
+            let record = ctx.record(
+                EventType::Create,
+                format!("{path}/"),
+                false,
+                flags.at.clone(),
+            );
             self.upserts.push(record);
         }
     }
@@ -377,9 +388,9 @@ mod tests {
     /// Rows and walks for notifications on `/w/a`.
     fn resolve_a(watch: &str, notices: &[Notice], state: State) -> (Vec<String>, Vec<String>) {
         let mut pending = Pending::default();
-        let at = DateTime::parse_from_rfc3339("2026-01-02T03:04:05+09:00").unwrap();
+        let at: ZonedDateTime = "2026-01-02T03:04:05+09:00[+09:00]".parse().unwrap();
         for &notice in notices {
-            pending.add("/w/a".to_string(), notice, at);
+            pending.add("/w/a".to_string(), notice, at.clone());
         }
         let resolved = resolve(pending, &ctx(watch), &|_| state);
         let rows = resolved

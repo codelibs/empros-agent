@@ -7,14 +7,8 @@ ignore-dev-dependencies = true
 private = { ignore = true }
 
 # cargo-about does not recognise the license files of these, and takes a text without the
-# copyright holder unless told where to look. That of chrono holds both licenses; those of
-# the windows crates have names in lower case.
-[chrono.clarify]
-license = "MIT"
-[[chrono.clarify.files]]
-path = "LICENSE.txt"
-checksum = "946c9835d8034d24404f8cfec5f4654cee5dad17e944afc3d06d742cf2882831"
-
+# copyright holder unless told where to look: those of the windows crates have names in
+# lower case.
 [windows-link.clarify]
 license = "MIT"
 [[windows-link.clarify.files]]
