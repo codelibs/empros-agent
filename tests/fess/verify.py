@@ -11,8 +11,9 @@ fess-setup, and starts both. Then, for each way of writing the URLs:
 3. loads the list files of the agent with the CSV list data store,
 4. indexes the changed tree again from nothing, and compares the two indexes.
 
-Needs Java 21 and ports 8080 and 9200. On Windows it also needs an administrator:
-it creates a share and a local account, and removes them at the end.
+Needs Java 21 and the free ports 8080 and 9200; it stops if anything already answers
+there, because it empties the search index. On Windows it also needs an
+administrator: it creates a share and a local account, and removes them at the end.
 
     cargo build --release
     python tests/fess/verify.py
@@ -26,6 +27,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -126,6 +128,16 @@ def stop(process):
         if not WINDOWS:
             os.killpg(process.pid, signal.SIGKILL)
         process.wait(30)
+
+
+def check_free(*ports):
+    """The run empties the search index, so it must never reach a server it did not start."""
+    for port in ports:
+        try:
+            socket.create_connection(("localhost", port), timeout=5).close()
+        except OSError:
+            continue
+        raise RuntimeError(f"port {port} is in use; stop the server there first")
 
 
 def fess_script(home, name, *args):
@@ -471,7 +483,12 @@ def main():
     global token
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fess-version", default="15.10.0")
-    parser.add_argument("--work", type=Path, default=ROOT / "target" / "fess")
+    parser.add_argument(
+        "--work",
+        type=Path,
+        default=ROOT / "target" / "fess",
+        help="where Fess and the test files go; its data folder is removed first",
+    )
     parser.add_argument(
         "--agent",
         type=Path,
@@ -480,6 +497,7 @@ def main():
     args = parser.parse_args()
     agent = args.agent.resolve()
     work = args.work.resolve()
+    check_free(8080, 9200)
     work.mkdir(parents=True, exist_ok=True)
     data = work / "data"
     shutil.rmtree(data, ignore_errors=True)
@@ -487,13 +505,17 @@ def main():
 
     home, engine = setup(args.fess_version, work)
 
-    servers, account, results = [], None, []
+    servers, undo, account, results = [], [], None, []
     try:
         if WINDOWS:
-            account = (ACCOUNT, "Fv1!" + secrets.token_hex(4))
-            command("net", "user", account[0], account[1], "/add")
+            password = "Fv1!" + secrets.token_hex(4)
+            # Only what this run has created is removed afterwards.
+            command("net", "user", ACCOUNT, password, "/add")
+            undo.append(["net", "user", ACCOUNT, "/delete"])
+            account = (ACCOUNT, password)
             command("icacls", str(data), "/grant", f"{ACCOUNT}:(OI)(CI)RX")
             command("net", "share", f"{SHARE}={data / 'share'}", "/grant:Everyone,FULL")
+            undo.append(["net", "share", SHARE, "/delete", "/y"])
 
         environment = dict(os.environ, OPENSEARCH_JAVA_OPTS="-Xms1g -Xmx1g")
         opensearch = (
@@ -501,6 +523,8 @@ def main():
             if WINDOWS
             else ["bash", str(engine / "bin" / "opensearch")]
         )
+        # A fixed port: OpenSearch would otherwise move to the next one when it is taken.
+        opensearch.append("-Ehttp.port=9200")
         servers.append(start(opensearch, work / "opensearch.out", environment))
         wait_for(f"{ENGINE}/_cluster/health?wait_for_status=yellow&timeout=1s", servers[-1], 300)
         servers.append(start(fess_script(home, "fess"), work / "fess.out"))
@@ -519,9 +543,8 @@ def main():
     finally:
         for process in reversed(servers):
             stop(process)
-        if account:
-            subprocess.run(["net", "share", SHARE, "/delete", "/y"], capture_output=True)
-            subprocess.run(["net", "user", ACCOUNT, "/delete"], capture_output=True)
+        for step in reversed(undo):
+            subprocess.run(step, capture_output=True)
 
     system = "Windows" if WINDOWS else "Linux"
     summary = [f"### Fess {args.fess_version} on {system}", ""]
