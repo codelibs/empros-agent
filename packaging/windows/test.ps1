@@ -62,6 +62,8 @@ Set-Content "$program\agent.toml" 'mine'
 Assert ((Setup '/S', $watch) -eq 0) 'the install failed'
 Assert ((Get-Content "$program\agent.toml") -eq 'mine') 'the setup replaced a configuration beside the program'
 Assert (Select-String -Path "$program\THIRD-PARTY-LICENSES.txt" -SimpleMatch '  windows-service ' -Quiet) 'no third-party notices were installed'
+# cargo-about makes up a text with this when it cannot read the license file of a crate.
+Assert (-not (Select-String -Path "$program\THIRD-PARTY-LICENSES.txt" -SimpleMatch '<copyright holders>' -Quiet)) 'a notice has no copyright holder'
 Assert (Test-Path "$program\COPYRIGHT-rust-std.html") 'no notices of the standard library were installed'
 Assert ((Get-Service empros-agent).Status -eq 'Running') 'the service is not running'
 $command = (Get-CimInstance Win32_Service -Filter "Name='empros-agent'").PathName

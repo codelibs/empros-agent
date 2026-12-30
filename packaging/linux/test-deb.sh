@@ -14,6 +14,7 @@ sudo apt-get install -y "$deb"
 notices=/usr/share/doc/empros-agent/THIRD-PARTY-LICENSES.txt
 grep -q '^  notify ' "$notices"
 grep -q 'Rich Felker' "$notices"  # musl
+test "$(grep -c '<copyright holders>' "$notices")" = 0  # a text cargo-about made up
 grep -q 'Standard Library' /usr/share/doc/empros-agent/COPYRIGHT-rust-std.html
 tar -tzf target/dist/*.tar.gz | grep -q '/THIRD-PARTY-LICENSES.txt$'
 tar -tzf target/dist/*.tar.gz | grep -q '/COPYRIGHT-rust-std.html$'

@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   linux:
+    name: linux (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +51,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    name: windows (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
