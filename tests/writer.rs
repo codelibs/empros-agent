@@ -164,7 +164,7 @@ fn retries_until_writable() {
     std::thread::sleep(Duration::from_millis(200));
     assert!(!thread.is_finished());
     std::fs::remove_file(&target).unwrap();
-    std::fs::create_dir(&target).unwrap();
+    // The writer creates the directory, possibly before this thread gets to run again.
     thread.join().unwrap();
     assert_eq!(files(&target).len(), 1);
 }
