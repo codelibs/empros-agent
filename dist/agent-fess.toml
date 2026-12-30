@@ -1,7 +1,7 @@
 # empros-agent for the Fess CSV list data store. See README.md for the Fess side.
 
-output_dir = 'C:\empros-agent\output'
-log_file = 'C:\empros-agent\logs\agent.log'
+output_dir = "output"
+log_file = "logs/agent.log"
 columns = ["event_type", "url", "recursive", "timestamp"]
 
 [[watch]]

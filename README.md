@@ -7,13 +7,66 @@ notifications of the operating system (no polling), and has no server to talk to
 The output can be read by any program; the
 [Fess](https://fess.codelibs.org/) CSV list data store is one of them.
 
-## Build
+## Install
 
-Rust 1.91 or later.
+Packages for x86_64 and arm64 are on the
+[releases page](https://github.com/codelibs/empros-agent/releases), with their checksums
+in `SHA256SUMS`. Each holds the licenses of the libraries linked into the program
+(`THIRD-PARTY-LICENSES.txt` and `COPYRIGHT-rust-std.html`; in `/usr/share/doc/empros-agent`
+for the deb and rpm packages).
 
-    cargo build --release
+### Windows
 
-The program is `target/release/empros-agent` (`empros-agent.exe` on Windows).
+Run `empros-agent-<version>-windows-<arch>-setup.exe`. It asks for the folder to watch,
+installs the program into `C:\Program Files\empros-agent`, registers the `empros-agent`
+service and starts it. The setup program is not code signed, so Windows warns about it
+("Windows protected your PC"): compare the checksum, then choose "More info" and "Run
+anyway".
+
+Unattended, from an administrator prompt:
+
+    start /wait empros-agent-<version>-windows-x86_64-setup.exe /S /WATCH="D:\share"
+
+The exit code is 0 when installed, 2 when installed but the service did not start, and
+otherwise the installation failed. `/WATCH` is not needed when there is a configuration.
+
+The configuration (`agent.toml`), the list files (`output`) and the log (`logs`) are in
+`C:\ProgramData\empros-agent`, which only administrators and the service can open.
+After a change of the configuration, restart the service:
+
+    net stop empros-agent
+    net start empros-agent
+
+Running a newer setup upgrades the program and keeps the configuration. Uninstalling
+keeps that folder too. To run the service with another account, give it access to the
+folder.
+
+### Linux
+
+    sudo apt install ./empros-agent_<version>-1_<arch>.deb     # Debian, Ubuntu
+    sudo dnf install ./empros-agent-<version>-1.<arch>.rpm     # RHEL and compatible
+
+Set the watched `path` in `/etc/empros-agent/agent.toml`, then:
+
+    sudo systemctl enable --now empros-agent
+
+The list files are written to `/var/lib/empros-agent/output` and the log goes to the
+journal (`journalctl -u empros-agent`). The service runs as root; to use another account,
+set `User=` with `systemctl edit empros-agent`, and give it access to the watched and
+output directories. An upgrade keeps the configuration and restarts a running service.
+
+One inotify watch is used per directory. If there are more directories than
+`fs.inotify.max_user_watches`, raise it.
+
+### Archives
+
+The `zip` (Windows) and `tar.gz` (Linux) files hold the program and sample files for a
+manual installation. On Windows, extract them where only administrators can write, for
+example under `C:\Program Files`, copy `agent-sample.toml` to `agent.toml`, edit it and
+use `service install`. To change to the setup program later, run `service uninstall`, run
+the setup, and move your settings into its `agent.toml`. On Linux, put the program in
+`/usr/bin`, `agent.toml` in `/etc/empros-agent/` and `empros-agent.service` in
+`/etc/systemd/system/`.
 
 ## Usage
 
@@ -27,9 +80,9 @@ agent was not running.
 
 ### Windows service
 
-From an administrator prompt:
+The setup program does this. Without it, from an administrator prompt:
 
-    empros-agent service install -c C:\empros-agent\agent.toml
+    empros-agent service install -c "C:\Program Files\empros-agent\agent.toml"
     sc.exe start empros-agent
     sc.exe stop empros-agent
     empros-agent service uninstall
@@ -39,17 +92,6 @@ change it with `sc.exe config empros-agent obj= ...`. LocalSystem reaches networ
 shares only as the computer account, so watch local directories on the file server.
 
 If the service does not start, run `empros-agent run -c ...` in a console to see why.
-
-### Linux (systemd)
-
-Put the program in `/opt/empros-agent/`, the configuration in `/etc/empros-agent/`,
-copy [dist/empros-agent.service](dist/empros-agent.service) to
-`/etc/systemd/system/`, then:
-
-    systemctl enable --now empros-agent
-
-One inotify watch is used per directory. If there are more directories than
-`fs.inotify.max_user_watches`, raise it.
 
 ## Configuration
 
@@ -115,7 +157,14 @@ are merged, and deletes come first. It is not an audit log.
 
 Start from [dist/agent-fess.toml](dist/agent-fess.toml). `format` must be `csv` or
 `tsv` (`jsonl` is not read), `url` is required, and `columns` needs `recursive`, or
-the content of a removed directory stays in the index.
+the content of a removed directory stays in the index. With the Linux packages, also set
+`output_dir = "/var/lib/empros-agent/output"`, which the commands below open to Fess, and
+remove `log_file` to keep the log in the journal.
+
+Fess does not come with the CSV list data store. Install the `fess-ds-csv` plugin of your
+Fess version first, under System > Plugin in the admin UI (the Docker image also takes
+`FESS_PLUGINS=fess-ds-csv:<version>`). Without it the crawl job succeeds but reads
+nothing.
 
 Write `url` the way the URLs already in the index are written, because Fess deletes
 by exact or prefix match. The Fess file crawler stores what it finds under a
@@ -133,6 +182,15 @@ Create a data store with the handler `CsvListDataStore`. Parameter:
 For TSV use `separator_character=\t` and `quote_disabled=true`. With
 `header = true` add `has_header_line=true`.
 
+For `smb://` URLs, also give the account Fess reads the share with. Without it, created
+and changed files are not indexed and the list file is deleted all the same:
+
+    crawler.file.auth=fs
+    crawler.file.auth.fs.scheme=SAMBA
+    crawler.file.auth.fs.host=fileserver
+    crawler.file.auth.fs.username=...
+    crawler.file.auth.fs.password=...
+
 Script:
 
     event_type=cell1
@@ -140,9 +198,24 @@ Script:
     recursive=cell3
 
 Fess deletes the files it has processed (`delete_processed_file`, on by default),
-so it needs that permission on the directory. It reads them in the order of their
-modification time: keep the time if you copy the files to the Fess server. With
-more than one thread, the order of deletes and creates is not kept.
+so it needs that permission on the directory. With the Windows setup, only administrators
+can open it until you add the account of Fess:
+
+    icacls C:\ProgramData\empros-agent\output /grant "DOMAIN\fess:(OI)(CI)M"
+
+With the Linux packages, `/var/lib/empros-agent` is only open to root; give the account of
+Fess access, for example:
+
+    sudo setfacl -m u:fess:rx /var/lib/empros-agent
+    sudo mkdir -p /var/lib/empros-agent/output
+    sudo setfacl -m u:fess:rwx -m d:u:fess:r /var/lib/empros-agent/output
+
+Fess reads the files in the order of their modification time: keep the time if you copy
+them to the Fess server. With more than one thread, the order of deletes and creates is
+not kept.
+
+The Fess file crawler follows links to directories, the agent does not: changes behind a
+link are not reported, and what Fess indexed under a link stays when the link is removed.
 
 ## Security
 
@@ -172,7 +245,7 @@ more than one thread, the order of deletes and creates is not kept.
 
 Version 2 is a rewrite with a new configuration format. Sending events to an empros
 server or Elasticsearch was removed. Remove the old WinSW service first, as it has
-the same name `empros-agent`.
+the same name `empros-agent`; the setup program stops while it exists.
 
 | 1.x | 2.x |
 |---|---|
@@ -184,6 +257,24 @@ the same name `empros-agent`.
 | `eventSizeInRequest`, `operationInterval` | `max_rows`, `flush_interval_seconds` |
 | `scanPathN` | `empros-agent scan` |
 
+## Build
+
+Rust 1.91 or later.
+
+    cargo build --release
+
+The program is `target/release/empros-agent` (`empros-agent.exe` on Windows). The
+`package` workflow builds, installs and tests the packages on every push. The scripts in
+`packaging` need [cargo-about](https://github.com/EmbarkStudios/cargo-about) for the
+license notices; it fails on a dependency whose license `packaging/about.toml` does not
+accept.
+
+## Release
+
+Push a tag `empros-agent-<version>`, with the version of `Cargo.toml`. The `package`
+workflow makes a draft release with the packages; publish it on GitHub. Its text is
+`packaging/release-notes/<version>.md` if there is one, and is generated otherwise.
+
 ## License
 
-Apache License 2.0
+[Apache License 2.0](LICENSE)

@@ -1,0 +1,154 @@
+name: package
+
+# Builds and installs the packages on every push; a tag empros-agent-<version> also makes
+# a draft release with them.
+on: [push]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            deb_arch: amd64
+            arch: x86_64
+            about_sha256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            deb_arch: arm64
+            arch: arm64
+            about_sha256: eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust and nfpm
+        run: |
+          rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
+          rustup default stable
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Install cargo-about
+        run: |
+          file=cargo-about-0.9.3-${{ matrix.target }}.tar.gz
+          curl -fsSLO "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$file"
+          echo "${{ matrix.about_sha256 }}  $file" | sha256sum -c
+          tar -xzf "$file" -C "$HOME/.cargo/bin" --strip-components=1 --wildcards '*/cargo-about'
+      - run: cargo test --release --target ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - run: packaging/linux/package.sh ${{ matrix.target }} ${{ matrix.deb_arch }} ${{ matrix.arch }}
+      - run: packaging/linux/test-deb.sh
+      - run: docker run --rm -v "$PWD:/work:ro" almalinux:9 sh /work/packaging/linux/test-rpm.sh /work/target/dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+
+  windows:
+    name: windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            arch: x86_64
+            about_sha256: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            arch: arm64
+            about_sha256: f05a79c38eeffa45098091f6325682ef0801a1078b4e706e024585fa2bfb641b
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust and NSIS
+        run: |
+          rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
+          rustup default stable
+          # The ARM image comes with an NSIS that is too old, so both get this version.
+          choco upgrade nsis --version=3.13.0 -y --no-progress
+      - name: Install cargo-about
+        run: |
+          $file = 'cargo-about-0.9.3-${{ matrix.target }}.tar.gz'
+          $path = Join-Path $env:RUNNER_TEMP $file
+          Invoke-WebRequest "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$file" -OutFile $path
+          if ((Get-FileHash $path).Hash -ne '${{ matrix.about_sha256 }}') { throw 'wrong checksum' }
+          tar -xzf $path -C "$env:USERPROFILE\.cargo\bin" --strip-components=1 '*/cargo-about.exe'
+      - run: cargo test --release --target ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - run: ./packaging/windows/package.ps1 ${{ matrix.target }} ${{ matrix.arch }}
+      # Before test.ps1, which leaves the machine in a state no setup accepts.
+      - run: ./packaging/windows/test-wizard.ps1
+      - run: ./packaging/windows/test.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: wizard-${{ matrix.arch }}
+          path: target/screenshots/*
+
+  # What a release holds, put together and checked on every push.
+  bundle:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{linux,windows}-*'
+          path: release
+          merge-multiple: true
+      - name: Check the version and the files, and sum them
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "empros-agent-$version" ]; then
+            echo "the tag $GITHUB_REF_NAME does not match the version $version in Cargo.toml" >&2
+            exit 1
+          fi
+          ls -l release
+          # deb, rpm, tar.gz, setup and zip, for two architectures
+          test "$(find release -type f | wc -l)" -eq 10
+          (cd release && sha256sum -- * > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/empros-agent-')
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#empros-agent-}
+          # A prepared text where the generated one would mislead, as it would for 2.0.0.
+          notes=--generate-notes
+          if [ -f "packaging/release-notes/$version.md" ]; then
+            notes=--notes-file=packaging/release-notes/$version.md
+          fi
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
+            --title "empros-agent $version" "$notes"

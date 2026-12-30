@@ -1,0 +1,11 @@
+# empros-agent. All keys are described in README.md next to the program.
+# Relative paths are resolved against the directory of this file.
+# Restart the service after a change: net stop empros-agent, net start empros-agent
+
+output_dir = "output"
+log_file = "logs/agent.log"
+
+[[watch]]
+exclude = ['(^|/)~\$', '\.tmp$', '(^|/)Thumbs\.db$', '(^|/)desktop\.ini$',
+           '(^|/)\$RECYCLE\.BIN(/|$)', '(^|/)System Volume Information(/|$)']
+# The installer adds the watched directory below.

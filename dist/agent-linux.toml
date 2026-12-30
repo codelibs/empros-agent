@@ -1,0 +1,13 @@
+# empros-agent: writes the changes under the watched directories to list files.
+# The other keys are the same as in the Windows sample; see README.md.
+#
+# Set the path of [[watch]], then: systemctl enable --now empros-agent
+
+output_dir = "/var/lib/empros-agent/output"
+#log_file = "/var/log/empros-agent/agent.log"   # without it, the journal
+#format = "csv"                  # csv | tsv | jsonl
+
+[[watch]]
+path = "/srv/share"
+#url = 'smb://fileserver/share/' # replaces the path in the "url" column
+exclude = ['(^|/)~\$', '\.tmp$']

@@ -1,0 +1,40 @@
+# Licenses of the libraries linked into the program, for cargo-about, which the packaging
+# scripts run. It fails on a license that is not listed here; the first that fits is taken.
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "ISC", "BSD-3-Clause", "BSD-2-Clause", "Zlib", "BSL-1.0", "CC0-1.0", "Unicode-DFS-2016"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# The program itself is not a third party.
+private = { ignore = true }
+
+# cargo-about does not recognise the license files of these, and takes a text without the
+# copyright holder unless told where to look. That of chrono holds both licenses; those of
+# the windows crates have names in lower case.
+[chrono.clarify]
+license = "MIT"
+[[chrono.clarify.files]]
+path = "LICENSE.txt"
+checksum = "946c9835d8034d24404f8cfec5f4654cee5dad17e944afc3d06d742cf2882831"
+
+[windows-link.clarify]
+license = "MIT"
+[[windows-link.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+[windows-sys.clarify]
+license = "MIT"
+[[windows-sys.clarify.files]]
+path = "license-mit"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+
+# Its Unicode tables, linked in by the default features of regex, have their own license.
+[regex-syntax.clarify]
+license = "MIT AND Unicode-DFS-2016"
+[[regex-syntax.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+[[regex-syntax.clarify.files]]
+path = "src/unicode_tables/LICENSE-UNICODE"
+license = "Unicode-DFS-2016"
+checksum = "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3"
