@@ -495,7 +495,7 @@ def main():
         servers.append(start(opensearch, work / "opensearch.out", environment))
         wait_for(f"{ENGINE}/_cluster/health?wait_for_status=yellow&timeout=1s", servers[-1], 300)
         servers.append(start(fess_script(home, "fess"), work / "fess.out"))
-        wait_for(f"{FESS}/api/v1/health", servers[-1], 300)
+        wait_for(f"{FESS}/api/v2/health", servers[-1], 300)
         token = create_token()
 
         for case, url, needs_account in cases(data):
