@@ -1,0 +1,49 @@
+name: fess
+
+# Checks the agent against a real Fess on Linux and Windows (tests/fess/verify.py).
+# Run it by hand: Actions > fess > Run workflow, or `gh workflow run fess`.
+on:
+  workflow_dispatch:
+    inputs:
+      fess_version:
+        description: Fess version
+        default: 15.10.0
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: cargo build --release --locked
+      - name: Check against Fess
+        shell: bash
+        env:
+          FESS_VERSION: ${{ inputs.fess_version }}
+        run: python tests/fess/verify.py --fess-version "${FESS_VERSION:-15.10.0}"
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fess-${{ matrix.os }}
+          path: |
+            target/fess/*.out
+            target/fess/data/agent.toml
+            target/fess/data/logs/
+            target/fess/fess-*/logs/
+          if-no-files-found: ignore
