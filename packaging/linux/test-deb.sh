@@ -15,6 +15,7 @@ notices=/usr/share/doc/empros-agent/THIRD-PARTY-LICENSES.txt
 grep -q '^  notify ' "$notices"
 grep -q 'Rich Felker' "$notices"  # musl
 test "$(grep -c '<copyright holders>' "$notices")" = 0  # a text cargo-about made up
+grep -q '1991-2018 Unicode' "$notices"  # the tables inside regex-syntax
 grep -q 'Standard Library' /usr/share/doc/empros-agent/COPYRIGHT-rust-std.html
 tar -tzf target/dist/*.tar.gz | grep -q '/THIRD-PARTY-LICENSES.txt$'
 tar -tzf target/dist/*.tar.gz | grep -q '/COPYRIGHT-rust-std.html$'
