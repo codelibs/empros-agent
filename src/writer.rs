@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Once};
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 
 use crate::config::{Column, Config, Format};
 use crate::record::Record;
@@ -26,7 +26,7 @@ pub struct Writer {
     columns: Vec<Column>,
     header: bool,
     /// Time used in the last file name. It never goes back, so names keep the write order.
-    last: DateTime<Utc>,
+    last: Timestamp,
     sequence: u32,
     /// Modification time of the last file. It increases by a millisecond or more.
     modified: SystemTime,
@@ -39,7 +39,7 @@ impl Writer {
             format: config.format,
             columns: config.columns.clone(),
             header: config.header,
-            last: DateTime::<Utc>::MIN_UTC,
+            last: Timestamp::MIN,
             sequence: 0,
             modified: SystemTime::UNIX_EPOCH,
         }
@@ -50,8 +50,8 @@ impl Writer {
             return Ok(());
         };
         std::fs::create_dir_all(&self.dir)?;
-        let now = Utc::now();
-        if now.timestamp_millis() > self.last.timestamp_millis() {
+        let now = Timestamp::now();
+        if now.as_millisecond() > self.last.as_millisecond() {
             self.last = now;
             self.sequence = 0;
         }
@@ -73,7 +73,7 @@ impl Writer {
             self.sequence += 1;
             let name = format!(
                 "events-{}-{:06}.{extension}",
-                self.last.format("%Y%m%d-%H%M%S-%3f"),
+                self.last.strftime("%Y%m%d-%H%M%S-%3f"),
                 self.sequence
             );
             let path = self.dir.join(&name);
@@ -186,7 +186,10 @@ fn value(record: &Record, column: Column) -> String {
         Column::Path => record.path.clone(),
         Column::Url => record.url.clone(),
         Column::Recursive => record.recursive.to_string(),
-        Column::Timestamp => record.timestamp.to_rfc3339_opts(SecondsFormat::Secs, false),
+        Column::Timestamp => record
+            .timestamp
+            .strftime("%Y-%m-%dT%H:%M:%S%:z")
+            .to_string(),
     }
 }
 
@@ -253,8 +256,6 @@ impl<'a> Output<'a> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, TimeZone, Utc};
-
     use super::*;
     use crate::config::EventType;
 
@@ -266,7 +267,7 @@ mod tests {
         .unwrap();
         let mut writer = Writer::new(&config);
         // A time ahead of the clock is kept, so the next file name is known.
-        writer.last = Utc.with_ymd_and_hms(2999, 1, 1, 0, 0, 0).unwrap();
+        writer.last = "2999-01-01T00:00:00Z".parse().unwrap();
         writer
     }
 
@@ -276,7 +277,7 @@ mod tests {
             path: "/w/a".to_string(),
             url: "/w/a".to_string(),
             recursive: false,
-            timestamp: DateTime::parse_from_rfc3339("2026-01-02T03:04:05+09:00").unwrap(),
+            timestamp: "2026-01-02T03:04:05+09:00[+09:00]".parse().unwrap(),
         }]
     }
 

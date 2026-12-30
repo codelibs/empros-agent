@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, UNIX_EPOCH};
 
-use chrono::DateTime;
 use empros_agent::config::{Config, EventType};
 use empros_agent::record::Record;
 use empros_agent::writer::{Output, Writer};
@@ -25,7 +24,7 @@ fn record(event_type: EventType, path: &str, recursive: bool) -> Record {
         path: path.to_string(),
         url: format!("u:{path}"),
         recursive,
-        timestamp: DateTime::parse_from_rfc3339("2026-01-02T03:04:05+09:00").unwrap(),
+        timestamp: "2026-01-02T03:04:05+09:00[+09:00]".parse().unwrap(),
     }
 }
 
@@ -57,6 +56,26 @@ fn output(config: &Config, stop: bool) -> Output<'static> {
         Duration::from_millis(50),
         Arc::new(AtomicBool::new(stop)),
     )
+}
+
+#[test]
+fn timestamps_keep_their_offset_and_drop_the_fraction() {
+    let at = |time: &str| Record {
+        timestamp: time.parse().unwrap(),
+        ..record(EventType::Create, "/w/a", false)
+    };
+    let (_, text) = write_one(
+        "columns=['event_type','path','timestamp']\nheader=false",
+        &[
+            at("2026-01-02T03:04:05.999+00:00[+00:00]"),
+            at("2026-07-02T23:59:59-04:00[-04:00]"),
+            at("2026-01-02T03:04:05+05:30[+05:30]"),
+        ],
+    );
+    assert_eq!(
+        text,
+        "create,/w/a,2026-01-02T03:04:05+00:00\ncreate,/w/a,2026-07-02T23:59:59-04:00\ncreate,/w/a,2026-01-02T03:04:05+05:30\n"
+    );
 }
 
 #[test]

@@ -31,7 +31,7 @@ struct Watch {
 }
 
 impl Watch {
-    fn add(&mut self, path: &Path, notice: Notice, at: chrono::DateTime<chrono::FixedOffset>) {
+    fn add(&mut self, path: &Path, notice: Notice, at: jiff::ZonedDateTime) {
         if self.watcher.is_none() {
             return;
         }

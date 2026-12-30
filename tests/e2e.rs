@@ -392,7 +392,7 @@ fn removed(path: PathBuf, kind: Kind) -> Msg {
         watch: 0,
         path,
         notice: Notice::Gone(kind),
-        at: chrono::Local::now().fixed_offset(),
+        at: jiff::ZonedDateTime::now(),
     }
 }
 
@@ -468,7 +468,7 @@ fn notifications_are_taken_while_the_output_cannot_be_written() {
         watch: 0,
         path: path.clone(),
         notice,
-        at: chrono::Local::now().fixed_offset(),
+        at: jiff::ZonedDateTime::now(),
     };
     // Without a buffer, a message is sent only when the agent is receiving. What the
     // watcher reports goes elsewhere.
