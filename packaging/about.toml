@@ -1,0 +1,15 @@
+# Licenses of the libraries linked into the program, for cargo-about, which the packaging
+# scripts run. It fails on a license that is not listed here; the first that fits is taken.
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0", "ISC", "BSD-3-Clause", "BSD-2-Clause", "Zlib", "BSL-1.0", "CC0-1.0"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# The program itself is not a third party.
+private = { ignore = true }
+
+# Its license file holds both licenses, which cargo-about does not recognise; without
+# this, a text without the copyright holder is taken.
+[chrono.clarify]
+license = "MIT"
+[[chrono.clarify.files]]
+path = "LICENSE.txt"
+checksum = "946c9835d8034d24404f8cfec5f4654cee5dad17e944afc3d06d742cf2882831"

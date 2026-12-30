@@ -1,0 +1,13 @@
+Licenses of the libraries linked into empros-agent. The Rust standard library has its
+own file, COPYRIGHT-rust-std.html.
+{{#each licenses}}
+
+================================================================================
+{{name}} ({{id}})
+Used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

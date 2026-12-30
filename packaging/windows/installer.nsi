@@ -56,7 +56,10 @@ Function CheckWatchDir
   ${If} $0 == ""
   ${OrIfNot} ${FileExists} "$WatchDir\*.*"
     MessageBox MB_OK|MB_ICONEXCLAMATION "Not a folder: $\"$WatchDir$\"$\r$\nGive an existing folder with its full path (/WATCH=... when unattended)." /SD IDOK
-    SetErrorLevel 1
+    ; In the wizard the page stays, and the exit code is that of what comes after.
+    ${If} ${Silent}
+      SetErrorLevel 1
+    ${EndIf}
     Abort
   ${EndIf}
 FunctionEnd
@@ -273,6 +276,8 @@ Section Uninstall
   Delete "$INSTDIR\agent-fess.toml"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\THIRD-PARTY-LICENSES.txt"
+  Delete "$INSTDIR\COPYRIGHT-rust-std.html"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"

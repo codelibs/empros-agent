@@ -35,6 +35,14 @@ contents:
     dst: /usr/share/doc/empros-agent/LICENSE
     file_info:
       mode: 0644
+  - src: target/dist/stage/THIRD-PARTY-LICENSES.txt
+    dst: /usr/share/doc/empros-agent/THIRD-PARTY-LICENSES.txt
+    file_info:
+      mode: 0644
+  - src: target/dist/stage/COPYRIGHT-rust-std.html
+    dst: /usr/share/doc/empros-agent/COPYRIGHT-rust-std.html
+    file_info:
+      mode: 0644
   - src: dist/agent-fess.toml
     dst: /usr/share/doc/empros-agent/agent-fess.toml
     file_info:

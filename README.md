@@ -11,7 +11,9 @@ The output can be read by any program; the
 
 Packages for x86_64 and arm64 are on the
 [releases page](https://github.com/codelibs/empros-agent/releases), with their checksums
-in `SHA256SUMS`.
+in `SHA256SUMS`. Each holds the licenses of the libraries linked into the program
+(`THIRD-PARTY-LICENSES.txt` and `COPYRIGHT-rust-std.html`; in `/usr/share/doc/empros-agent`
+for the deb and rpm packages).
 
 ### Windows
 
@@ -243,7 +245,10 @@ Rust 1.91 or later.
     cargo build --release
 
 The program is `target/release/empros-agent` (`empros-agent.exe` on Windows). The
-`package` workflow builds, installs and tests the packages on every push.
+`package` workflow builds, installs and tests the packages on every push. The scripts in
+`packaging` need [cargo-about](https://github.com/EmbarkStudios/cargo-about) for the
+license notices; it fails on a dependency whose license `packaging/about.toml` does not
+accept.
 
 ## Release
 
