@@ -2,6 +2,9 @@
 # Installs and removes the rpm. Run in a disposable RHEL-like container with the
 # directory of the rpm as the argument.
 set -eux
+# The container image leaves documents out of an installation, so look into the package.
+rpm -qlp "$1"/*.rpm | grep -q '^/usr/share/doc/empros-agent/THIRD-PARTY-LICENSES.txt$'
+rpm -qlp "$1"/*.rpm | grep -q '^/usr/share/doc/empros-agent/COPYRIGHT-rust-std.html$'
 dnf install -y "$1"/*.rpm
 test -f /usr/lib/systemd/system/empros-agent.service
 mkdir -p /srv/share

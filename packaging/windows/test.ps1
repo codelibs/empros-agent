@@ -22,7 +22,8 @@ function Uninstall {
     Start-Process "$program\uninstall.exe" -ArgumentList '/S', "_?=$program" -Wait
     Assert ((Test-Path "$program\agent.toml") -eq $manual) 'the uninstaller removed a configuration it did not install'
     Assert (-not (Get-Service empros-agent -ErrorAction SilentlyContinue)) 'the service is still registered'
-    Assert (-not (Test-Path "$program\empros-agent.exe")) 'the program is still there'
+    $left = Get-ChildItem $program -Exclude uninstall.exe, agent.toml
+    Assert (-not $left) "left behind: $left"
     Assert (Test-Path "$data\agent.toml") 'the configuration was removed'
     # Run in place, the uninstaller cannot remove itself, and Windows may hold it a moment longer.
     foreach ($try in 1..30) {
@@ -36,6 +37,12 @@ $watch = "/WATCH=`"$share`""
 
 # The program needs no Visual C++ redistributable.
 Assert (-not (Select-String -Path "target\*\release\empros-agent.exe" -Pattern 'VCRUNTIME140' -Quiet)) 'the C runtime is linked dynamically'
+
+# The notices of what is linked into the program come with both packages.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$entries = [System.IO.Compression.ZipFile]::OpenRead((Get-Item target\dist\*.zip).FullName).Entries.Name
+Assert ($entries -contains 'THIRD-PARTY-LICENSES.txt') 'the zip has no third-party notices'
+Assert ($entries -contains 'COPYRIGHT-rust-std.html') 'the zip has no notices of the standard library'
 
 # A data folder that someone else may have made is not trusted.
 New-Item -ItemType Directory $data | Out-Null
@@ -54,6 +61,8 @@ Set-Content "$program\agent.toml" 'mine'
 
 Assert ((Setup '/S', $watch) -eq 0) 'the install failed'
 Assert ((Get-Content "$program\agent.toml") -eq 'mine') 'the setup replaced a configuration beside the program'
+Assert (Select-String -Path "$program\THIRD-PARTY-LICENSES.txt" -SimpleMatch '  windows-service ' -Quiet) 'no third-party notices were installed'
+Assert (Test-Path "$program\COPYRIGHT-rust-std.html") 'no notices of the standard library were installed'
 Assert ((Get-Service empros-agent).Status -eq 'Running') 'the service is not running'
 $command = (Get-CimInstance Win32_Service -Filter "Name='empros-agent'").PathName
 Assert ($command.StartsWith("`"$program\empros-agent.exe`"")) "the program path is not quoted: $command"

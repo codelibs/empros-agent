@@ -10,6 +10,13 @@ share=$(mktemp -d)
 test -z "$(tar --numeric-owner -tvzf target/dist/*.tar.gz | awk '$2 != "0/0"')"
 
 sudo apt-get install -y "$deb"
+# The notices of what is linked into the program come with every package.
+notices=/usr/share/doc/empros-agent/THIRD-PARTY-LICENSES.txt
+grep -q '^  notify ' "$notices"
+grep -q 'Rich Felker' "$notices"  # musl
+grep -q 'Standard Library' /usr/share/doc/empros-agent/COPYRIGHT-rust-std.html
+tar -tzf target/dist/*.tar.gz | grep -q '/THIRD-PARTY-LICENSES.txt$'
+tar -tzf target/dist/*.tar.gz | grep -q '/COPYRIGHT-rust-std.html$'
 # Nothing runs before the watched directory is configured.
 test "$(systemctl is-enabled empros-agent || true)" = disabled
 test "$(systemctl is-active empros-agent || true)" != active

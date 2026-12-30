@@ -57,12 +57,19 @@ jobs:
       - run: cargo test --release --target ${{ matrix.target }}
       - run: cargo build --release --target ${{ matrix.target }}
       - run: ./packaging/windows/package.ps1 ${{ matrix.target }} ${{ matrix.arch }}
+      # Before test.ps1, which leaves the machine in a state no setup accepts.
+      - run: ./packaging/windows/test-wizard.ps1
       - run: ./packaging/windows/test.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
           path: target/dist/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: wizard-${{ matrix.arch }}
+          path: target/screenshots/*
 
   release:
     if: startsWith(github.ref, 'refs/tags/empros-agent-')
