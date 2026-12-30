@@ -1,0 +1,53 @@
+name: tz-check
+
+# Temporary: removed again before the branch is merged.
+on:
+  push:
+    branches: [replace-chrono]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo build --release --locked
+      - name: Compare the offset of the agent with the one of Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "$PWD\target\release\empros-agent.exe"
+          $base = "$env:RUNNER_TEMP\tz"
+          New-Item -ItemType Directory -Force "$base\watch" | Out-Null
+          Set-Content "$base\watch\a.txt" x
+          "output_dir = 'out'`n[[watch]]`npath = 'watch'" | Set-Content -Encoding utf8NoBOM "$base\agent.toml"
+          $original = tzutil /g
+          $failed = $false
+          try {
+            foreach ($zone in 'UTC', 'Tokyo Standard Time', 'Eastern Standard Time', 'India Standard Time',
+                'Nepal Standard Time', 'Central Europe Standard Time', 'AUS Eastern Standard Time',
+                'Lord Howe Standard Time', 'AUS Eastern Standard Time_dstoff') {
+              tzutil /s $zone
+              [TimeZoneInfo]::ClearCachedData()
+              Remove-Item -Recurse -Force "$base\out" -ErrorAction SilentlyContinue
+              & $exe scan -c "$base\agent.toml"
+              if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+              $stamp = (Get-Content "$base\out\*.csv").Split(',')[-1]
+              $agent = $stamp.Substring($stamp.Length - 6)
+              $offset = [TimeZoneInfo]::Local.GetUtcOffset([DateTimeOffset]::Now)
+              $sign = if ($offset -lt [TimeSpan]::Zero) { '-' } else { '+' }
+              $os = $sign + $offset.ToString('hh\:mm')
+              $result = if ($os -eq $agent) { 'same' } else { 'DIFF' }
+              Write-Output "RESULT $result zone='$zone' windows=$os agent=$stamp"
+              if ($result -eq 'DIFF' -and -not $zone.EndsWith('_dstoff')) { $failed = $true }
+            }
+          } finally {
+            tzutil /s $original
+          }
+          if ($failed) { throw 'the offsets differ' }
