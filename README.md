@@ -157,7 +157,14 @@ are merged, and deletes come first. It is not an audit log.
 
 Start from [dist/agent-fess.toml](dist/agent-fess.toml). `format` must be `csv` or
 `tsv` (`jsonl` is not read), `url` is required, and `columns` needs `recursive`, or
-the content of a removed directory stays in the index.
+the content of a removed directory stays in the index. With the Linux packages, also set
+`output_dir = "/var/lib/empros-agent/output"`, which the commands below open to Fess, and
+remove `log_file` to keep the log in the journal.
+
+Fess does not come with the CSV list data store. Install the `fess-ds-csv` plugin of your
+Fess version first, under System > Plugin in the admin UI (the Docker image also takes
+`FESS_PLUGINS=fess-ds-csv:<version>`). Without it the crawl job succeeds but reads
+nothing.
 
 Write `url` the way the URLs already in the index are written, because Fess deletes
 by exact or prefix match. The Fess file crawler stores what it finds under a
@@ -174,6 +181,15 @@ Create a data store with the handler `CsvListDataStore`. Parameter:
 
 For TSV use `separator_character=\t` and `quote_disabled=true`. With
 `header = true` add `has_header_line=true`.
+
+For `smb://` URLs, also give the account Fess reads the share with. Without it, created
+and changed files are not indexed and the list file is deleted all the same:
+
+    crawler.file.auth=fs
+    crawler.file.auth.fs.scheme=SAMBA
+    crawler.file.auth.fs.host=fileserver
+    crawler.file.auth.fs.username=...
+    crawler.file.auth.fs.password=...
 
 Script:
 
@@ -197,6 +213,9 @@ Fess access, for example:
 Fess reads the files in the order of their modification time: keep the time if you copy
 them to the Fess server. With more than one thread, the order of deletes and creates is
 not kept.
+
+The Fess file crawler follows links to directories, the agent does not: changes behind a
+link are not reported, and what Fess indexed under a link stays when the link is removed.
 
 ## Security
 
@@ -253,7 +272,8 @@ accept.
 ## Release
 
 Push a tag `empros-agent-<version>`, with the version of `Cargo.toml`. The `package`
-workflow makes a draft release with the packages; publish it on GitHub.
+workflow makes a draft release with the packages; publish it on GitHub. Its text is
+`packaging/release-notes/<version>.md` if there is one, and is generated otherwise.
 
 ## License
 

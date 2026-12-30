@@ -144,5 +144,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version=${GITHUB_REF_NAME#empros-agent-}
+          # A prepared text where the generated one would mislead, as it would for 2.0.0.
+          notes=--generate-notes
+          if [ -f "packaging/release-notes/$version.md" ]; then
+            notes=--notes-file=packaging/release-notes/$version.md
+          fi
           gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
-            --title "empros-agent ${GITHUB_REF_NAME#empros-agent-}" --generate-notes
+            --title "empros-agent $version" "$notes"
