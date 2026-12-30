@@ -224,8 +224,17 @@ def job_logs(name):
 def run_job(job, timeout=900):
     name, job_id = job
     before = set(job_logs(name))
-    admin("PUT", f"scheduler/{job_id}/start")
     end = time.time() + timeout
+    # Right after Fess has booted its scheduler may refuse to start a job.
+    refused_until = time.time() + 180
+    while True:
+        try:
+            admin("PUT", f"scheduler/{job_id}/start")
+            break
+        except RuntimeError:
+            if time.time() > refused_until:
+                raise
+            time.sleep(5)
     while time.time() < end:
         time.sleep(3)
         new = [log for key, log in job_logs(name).items() if key not in before]
