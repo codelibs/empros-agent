@@ -3,8 +3,6 @@ name: fess
 # Checks the agent against a real Fess on Linux and Windows (tests/fess/verify.py).
 # Run it by hand: Actions > fess > Run workflow, or `gh workflow run fess`.
 on:
-  push:
-    branches: [fess-e2e]  # temporary
   workflow_dispatch:
     inputs:
       fess_version:
