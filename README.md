@@ -169,7 +169,8 @@ nothing.
 Write `url` the way the URLs already in the index are written, because Fess deletes
 by exact or prefix match. The Fess file crawler stores what it finds under a
 directory as `file:/D:/share/...` (one slash), so for such an index use
-`url = 'file:/D:/share/'`.
+`url = 'file:/D:/share/'`. What it finds under a UNC path is `file:////server/share/...`
+(four slashes).
 
 Create a data store with the handler `CsvListDataStore`. Parameter:
 
@@ -268,6 +269,18 @@ The program is `target/release/empros-agent` (`empros-agent.exe` on Windows). Th
 `packaging` need [cargo-about](https://github.com/EmbarkStudios/cargo-about) for the
 license notices; it fails on a dependency whose license `packaging/about.toml` does not
 accept.
+
+The `fess` workflow, started by hand under Actions, checks the agent against a real Fess on
+Linux and Windows: it changes files while the agent watches them, loads the list files with
+the CSV list data store and compares the index with a new crawl. On Windows it covers
+`file:/D:/...`, UNC and `smb:` URLs. To run it on your machine, with Java 21 and Python 3:
+
+    cargo build --release
+    python3 tests/fess/verify.py
+
+It downloads Fess and OpenSearch into `target/fess`. Ports 8080 and 9200 must be free: it
+stops otherwise, as it empties the search index. On Windows run it from an
+administrator prompt; it creates a share and a local account and removes them again.
 
 ## Release
 
